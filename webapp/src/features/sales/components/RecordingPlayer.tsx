@@ -74,6 +74,9 @@ const RecordingPlayer = forwardRef<RecordingPlayerHandle, {
   const playOnLoadRef = useRef(playOnStart ?? false);
   // Whether an error alert shows instead of the player, for seekTo, which is made once.
   const failedRef = useRef(false);
+  // Whether a seek held before the element existed should bring the player into view once
+  // it can play. Never set by an ordinary load, so opening a recording does not scroll.
+  const scrollOnLoadRef = useRef(false);
 
   useImperativeHandle(ref, () => ({
     seekTo: (seconds: number) => {
@@ -87,8 +90,10 @@ const RecordingPlayer = forwardRef<RecordingPlayerHandle, {
         // later seek replaces an earlier one, so the latest choice wins.
         resumeAtRef.current = seconds;
         playOnLoadRef.current = true;
-        // Brought into view now, as an immediate seek is: the metadata handler only seeks.
-        video?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        // Brought into view as an immediate seek is: now if the element is there, else once
+        // the metadata handler applies the seek.
+        if (video) video.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        else scrollOnLoadRef.current = true;
         return;
       }
       // Seekable now: anything still pending is older than this choice and must not undo it.
@@ -110,11 +115,9 @@ const RecordingPlayer = forwardRef<RecordingPlayerHandle, {
   const retriedRef = useRef(false);
   useEffect(() => {
     failedRef.current = Boolean(error) || playbackFailed;
-    // A position held for a load that failed belongs to that load: Try again starts fresh.
-    if (failedRef.current) {
-      resumeAtRef.current = 0;
-      playOnLoadRef.current = false;
-    }
+    // The held position stays, so Try again still opens the moment the page asked for. Only
+    // the scroll is dropped: by then it would move the page for a load nobody just asked for.
+    if (failedRef.current) scrollOnLoadRef.current = false;
   }, [error, playbackFailed]);
 
   /**
@@ -219,6 +222,10 @@ const RecordingPlayer = forwardRef<RecordingPlayerHandle, {
             resumeAtRef.current = 0;
             playOnLoadRef.current = false;
             video.currentTime = at;
+            if (scrollOnLoadRef.current) {
+              scrollOnLoadRef.current = false;
+              video.scrollIntoView({ behavior: "smooth", block: "nearest" });
+            }
             // Told directly rather than left to the timeupdate event: the transcript marks
             // its line from this, and should do so even where the browser refuses to play.
             onTimeUpdate?.(at);

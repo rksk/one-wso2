@@ -105,6 +105,7 @@ describe("RecordingPlayer playing from a moment", () => {
     playback.loaded = true;
     rerender(<RecordingPlayer meetingId={42} ref={handle} />);
     const video = container.querySelector("video") as HTMLVideoElement;
+    video.scrollIntoView = vi.fn();
     fireEvent.loadedMetadata(video);
     expect(video.currentTime).toBe(0);
     expect(play).toHaveBeenCalledTimes(1);
@@ -152,7 +153,38 @@ describe("RecordingPlayer playing from a moment", () => {
     expect(video.scrollIntoView).toHaveBeenCalledTimes(1);
   });
 
-  it("drops a seek made while the error alert shows, so Try again starts fresh", async () => {
+  it("brings the player into view for a seek held before it mounted, once that seek applies", () => {
+    playback.loaded = false;
+    const handle = createRef<RecordingPlayerHandle>();
+    const { container, rerender } = render(<RecordingPlayer meetingId={42} ref={handle} />);
+    handle.current?.seekTo(90);
+
+    playback.loaded = true;
+    rerender(<RecordingPlayer meetingId={42} ref={handle} />);
+    const video = container.querySelector("video") as HTMLVideoElement;
+    video.scrollIntoView = vi.fn();
+    fireEvent.loadedMetadata(video);
+    expect(video.currentTime).toBe(90);
+    expect(video.scrollIntoView).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the page's opening position through a failure and Try again", async () => {
+    const { container } = render(<RecordingPlayer meetingId={42} startAt={760} />);
+    fireEvent.error(container.querySelector("video") as HTMLVideoElement);
+    await act(async () => {});
+    fireEvent.error(container.querySelector("video") as HTMLVideoElement);
+    await act(async () => {});
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    });
+    const video = container.querySelector("video") as HTMLVideoElement;
+    video.scrollIntoView = vi.fn();
+    fireEvent.loadedMetadata(video);
+    expect(video.currentTime).toBe(760);
+    expect(video.scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it("drops a seek made while the error alert shows, so Try again does not play it or scroll", async () => {
     const handle = createRef<RecordingPlayerHandle>();
     const { container } = render(<RecordingPlayer meetingId={42} ref={handle} />);
     // A second failure after the one silent retry shows the alert in place of the player.
@@ -167,8 +199,10 @@ describe("RecordingPlayer playing from a moment", () => {
       fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     });
     const video = container.querySelector("video") as HTMLVideoElement;
+    video.scrollIntoView = vi.fn();
     fireEvent.loadedMetadata(video);
     expect(video.currentTime).toBe(0);
     expect(play).not.toHaveBeenCalled();
+    expect(video.scrollIntoView).not.toHaveBeenCalled();
   });
 });
