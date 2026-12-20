@@ -23,6 +23,9 @@ import {
   Box,
   Button,
   Chip,
+  Dialog,
+  DialogContent,
+  DialogTitle,
   IconButton,
   Link,
   Paper,
@@ -33,15 +36,15 @@ import {
   Tooltip,
   Typography,
 } from "@wso2/oxygen-ui";
-import { CopyIcon, ExternalLinkIcon, FileTextIcon, PlayIcon } from "@wso2/oxygen-ui-icons-react";
+import { ExternalLinkIcon, EyeIcon, FileTextIcon, PlayIcon, XIcon } from "@wso2/oxygen-ui-icons-react";
 import { describeError } from "../../util/salesError";
 import { formatOffset } from "../../api/salesTypes";
 import { libraryPath, smartSearchSourceName } from "../../smartSearch/smartSearchPaths";
 import { useSmartSearchSources } from "../../smartSearch/api/useSmartSearch";
-import { writeToClipboard } from "../../smartSearch/util/libraryCopyText";
+import PreviewPanel from "../../smartSearch/components/PreviewPanel";
 import type { CallTracker, CallTrackers, TrackerMention, TrackerType } from "../types";
 import { useTrackerOpened } from "../api/useTrackers";
-import { topMaterials } from "../util/relatedMaterials";
+import { topMaterials, type RelatedMaterial } from "../util/relatedMaterials";
 import { filterByKeyword, filterBySide, markKeywords, ROLE_LABEL, type SideFilter } from "../util/trackerText";
 
 /** Said on a private tracker's chip: what "Private" means to the person reading it. */
@@ -346,32 +349,23 @@ function MentionRow({
 
 /**
  * "From Flight Deck": the top items of the Ask Sales search for the tracker's keyword, each to
- * open or to copy a link to, and a way on to the full search. The search is for the first keyword
- * that came up, which is the tracker's most telling one as it lists them.
+ * preview without leaving the call or to open, and a way on to the full search. The search is for
+ * the first keyword that came up, which is the tracker's most telling one as it lists them.
+ *
+ * Opening a preview counts as opening the item. The preview is a dialog over the page, so the
+ * recording and the tab on show are left as they are.
  */
 function RelatedMaterials({ entry }: { entry: CallTracker }) {
   const sourceName = smartSearchSourceName();
   const keyword = entry.keywords[0]?.keyword ?? entry.tracker.name;
   const search = useSmartSearchSources(keyword);
-  const [copied, setCopied] = useState<string | null>(null);
-  const [copyError, setCopyError] = useState<string | null>(null);
+  const [previewing, setPreviewing] = useState<RelatedMaterial | null>(null);
   const reportOpened = useTrackerOpened();
-  const materials = topMaterials(search.data);
+  const materials = topMaterials(search.data, keyword);
 
-  const copy = async (documentId: string, link: string) => {
-    setCopyError(null);
-    try {
-      await writeToClipboard(link);
-    } catch (error) {
-      // The document id is enough to trace it; the link itself stays out of the log.
-      console.warn("Trackers tab: copying a Flight Deck link failed", { documentId, error: describeError(error) });
-      setCopied(null);
-      setCopyError(`The link could not be copied. ${describeError(error)}`);
-      return;
-    }
-    setCopied(documentId);
-    // Counted once the link is on the clipboard, and not waited for: a failed report must not
-    // undo a copy that worked.
+  const preview = (material: RelatedMaterial) => {
+    setPreviewing(material);
+    // Counted once per opening, and not waited for.
     reportOpened(entry.tracker.id);
   };
 
@@ -462,13 +456,9 @@ function RelatedMaterials({ entry }: { entry: CallTracker }) {
                     </Typography>
                   )}
                 </Box>
-                <Tooltip title={copied === m.documentId ? "Copied" : "Copy link"}>
-                  <IconButton
-                    size="small"
-                    onClick={() => void copy(m.documentId, m.link)}
-                    aria-label={`Copy link to ${m.title}`}
-                  >
-                    <CopyIcon size={16} />
+                <Tooltip title="Quick preview">
+                  <IconButton size="small" onClick={() => preview(m)} aria-label={`Preview ${m.title}`}>
+                    <EyeIcon size={16} />
                   </IconButton>
                 </Tooltip>
                 <Tooltip title={`Open in ${sourceName}`}>
@@ -489,12 +479,6 @@ function RelatedMaterials({ entry }: { entry: CallTracker }) {
           </Stack>
         )}
 
-        {copyError && (
-          <Alert severity="error" onClose={() => setCopyError(null)}>
-            {copyError}
-          </Alert>
-        )}
-
         <Typography variant="caption" color="text.secondary">
           Not the right match?{" "}
           <Link component={RouterLink} to={libraryPath(keyword)} underline="hover">
@@ -502,6 +486,27 @@ function RelatedMaterials({ entry }: { entry: CallTracker }) {
           </Link>
         </Typography>
       </Stack>
+      {previewing && (
+        <Dialog
+          open
+          onClose={() => setPreviewing(null)}
+          fullWidth
+          maxWidth="md"
+          aria-labelledby="flight-deck-preview-title"
+        >
+          <DialogTitle id="flight-deck-preview-title" sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+            <Box component="span" sx={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>
+              {previewing.title}
+            </Box>
+            <IconButton size="small" onClick={() => setPreviewing(null)} aria-label="Close preview">
+              <XIcon size={18} />
+            </IconButton>
+          </DialogTitle>
+          <DialogContent>
+            <PreviewPanel group={previewing.group} passage={previewing.passage} />
+          </DialogContent>
+        </Dialog>
+      )}
     </Paper>
   );
 }

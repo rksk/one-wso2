@@ -16,7 +16,7 @@
 
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import type { SmartSearchResponse } from "../../smartSearch/api/smartSearchTypes";
@@ -34,8 +34,6 @@ vi.mock("../../smartSearch/api/useSmartSearch", () => ({
     return search;
   },
 }));
-const writeToClipboard = vi.fn<(text: string) => Promise<void>>(async () => undefined);
-vi.mock("../../smartSearch/util/libraryCopyText", () => ({ writeToClipboard: (text: string) => writeToClipboard(text) }));
 
 const opened = vi.fn<(trackerId: number) => void>();
 vi.mock("../api/useTrackers", () => ({ useTrackerOpened: () => opened }));
@@ -75,6 +73,36 @@ const kong: CallTrackers = {
   ],
 };
 
+const kongContent = (): SmartSearchResponse["contents"] => [
+  { contentId: 5, description: "Kong battlecard", createdOn: "2026-12-01 00:00:00.000000", contentType: "document", contentSubtype: "Battlecard" },
+];
+const kongSource = (over: Partial<SmartSearchResponse["sources"][number]>): SmartSearchResponse["sources"][number] => ({
+  content: "",
+  title: "Kong vs Choreo",
+  page: 1,
+  similarityScore: 0.9,
+  documentId: "5",
+  unitLabel: "Slide",
+  fileExtension: "pptx",
+  source: "drive",
+  driveLink: "https://drive.example/5",
+  nativeLink: "",
+  ...over,
+});
+const driveResult: SmartSearchResponse = { answer: null, sources: [kongSource({})], contents: kongContent() };
+const slidesResult: SmartSearchResponse = {
+  answer: null,
+  sources: [kongSource({ driveLink: "https://docs.google.com/presentation/d/fake-deck-id/edit", page: 2 })],
+  contents: kongContent(),
+};
+const docsResult: SmartSearchResponse = {
+  answer: null,
+  sources: [
+    kongSource({ driveLink: "https://docs.google.com/document/d/fake-doc-id/edit", unitLabel: "Page", fileExtension: "docx" }),
+  ],
+  contents: kongContent(),
+};
+
 const renderTab = (props: Partial<Parameters<typeof CallTrackersTab>[0]> = {}) => {
   const onSeek = vi.fn<(m: TrackerMention) => void>();
   render(
@@ -90,7 +118,6 @@ beforeEach(() => {
   search.isLoading = false;
   search.error = null;
   asked.length = 0;
-  writeToClipboard.mockClear();
   opened.mockClear();
 });
 
@@ -199,51 +226,68 @@ describe("CallTrackersTab", () => {
     expect(onRetry).toHaveBeenCalled();
   });
 
-  it("lists the materials found for the tracker's first keyword, to open or copy", async () => {
-    search.data = {
-      answer: null,
-      sources: [
-        { content: "", title: "Kong vs Choreo", page: 1, similarityScore: 0.9, documentId: "5", unitLabel: "Slide", fileExtension: "pptx", source: "drive", driveLink: "https://drive.example/5", nativeLink: "" },
-      ],
-      contents: [
-        { contentId: 5, description: "Kong battlecard", createdOn: "2026-12-01 00:00:00.000000", contentType: "document", contentSubtype: "Battlecard" },
-      ],
-    };
+  it("lists the materials found for the tracker's first keyword, to preview or open", () => {
+    search.data = driveResult;
     renderTab();
     expect(asked.at(-1)).toBe("Kong");
     expect(screen.getByText("Kong battlecard")).toBeInTheDocument();
     expect(screen.getByText("Battlecard")).toBeInTheDocument();
     expect(screen.getByText(/1 resource$/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Open Kong battlecard in/ })).toHaveAttribute("href", "https://drive.example/5");
+    expect(screen.getByRole("button", { name: "Preview Kong battlecard" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Search .* for “Kong”/ })).toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole("button", { name: "Copy link to Kong battlecard" }));
-    expect(writeToClipboard).toHaveBeenCalledWith("https://drive.example/5");
-    expect(opened).toHaveBeenCalledWith(1);
+    expect(screen.queryByRole("button", { name: /Copy/ })).not.toBeInTheDocument();
   });
 
-  it("reports the copy only once the link is on the clipboard, and says when it could not be copied", async () => {
-    search.data = {
-      answer: null,
-      sources: [
-        { content: "", title: "Kong vs Choreo", page: 1, similarityScore: 0.9, documentId: "5", unitLabel: "Slide", fileExtension: "pptx", source: "drive", driveLink: "https://drive.example/5", nativeLink: "" },
-      ],
-      contents: [{ contentId: 5, description: "Kong battlecard", createdOn: "2026-12-01 00:00:00.000000", contentType: "document", contentSubtype: "Battlecard" }],
-    };
-    opened.mockClear();
-    writeToClipboard.mockRejectedValueOnce(new Error("Clipboard is blocked"));
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  it("previews a Google Slides item in a dialog titled by the item, framing the embed address", async () => {
+    search.data = slidesResult;
     renderTab();
-    await userEvent.click(screen.getByRole("button", { name: "Copy link to Kong battlecard" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/could not be copied/);
-    expect(opened).not.toHaveBeenCalled();
-    expect(warn).toHaveBeenCalledWith("Trackers tab: copying a Flight Deck link failed", expect.objectContaining({ documentId: "5" }));
-    expect(JSON.stringify(warn.mock.calls)).not.toContain("drive.example");
-    warn.mockRestore();
+    await userEvent.click(screen.getByRole("button", { name: "Preview Kong battlecard" }));
+    const dialog = await screen.findByRole("dialog", { name: /Kong battlecard/ });
+    const frame = within(dialog).getByTitle("Preview of Kong battlecard");
+    expect(frame.tagName).toBe("IFRAME");
+    expect(frame).toHaveAttribute("src", "https://docs.google.com/presentation/d/fake-deck-id/embed?slide=2");
+  });
 
-    await userEvent.click(screen.getByRole("button", { name: "Copy link to Kong battlecard" }));
+  it("previews a Google Docs item by framing its preview address", async () => {
+    search.data = docsResult;
+    renderTab();
+    await userEvent.click(screen.getByRole("button", { name: "Preview Kong battlecard" }));
+    const frame = within(await screen.findByRole("dialog")).getByTitle("Preview of Kong battlecard");
+    expect(frame).toHaveAttribute("src", "https://docs.google.com/document/d/fake-doc-id/preview");
+  });
+
+  it("shows the note and the Open link, with no frame, for an item that cannot be framed", async () => {
+    search.data = driveResult;
+    renderTab();
+    await userEvent.click(screen.getByRole("button", { name: "Preview Kong battlecard" }));
+    const dialog = await screen.findByRole("dialog", { name: /Kong battlecard/ });
+    expect(dialog.querySelector("iframe")).toBeNull();
+    expect(within(dialog).getByText(/new tab/i)).toBeInTheDocument();
+  });
+
+  it("closes the preview with the close button, and leaves the tab as it was", async () => {
+    search.data = slidesResult;
+    const { onSeek } = renderTab();
+    await userEvent.click(screen.getByRole("button", { name: "Preview Kong battlecard" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Close preview" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(onSeek).not.toHaveBeenCalled();
+    expect(screen.getByRole("region", { name: "Kong tracker" })).toBeInTheDocument();
+  });
+
+  it("reports an open once each time a preview is opened", async () => {
+    search.data = slidesResult;
+    renderTab();
+    await userEvent.click(screen.getByRole("button", { name: "Preview Kong battlecard" }));
     expect(opened).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(opened).toHaveBeenCalledWith(1);
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Close preview" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(opened).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByRole("button", { name: "Preview Kong battlecard" }));
+    expect(opened).toHaveBeenCalledTimes(2);
   });
 
   it("reports an open of a Flight Deck item, once per click", async () => {

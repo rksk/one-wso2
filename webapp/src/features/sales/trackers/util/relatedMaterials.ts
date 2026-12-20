@@ -19,6 +19,7 @@
 // the same Ask Sales search, not hand-picked.
 
 import type { SmartSearchResponse } from "../../smartSearch/api/smartSearchTypes";
+import { groupResults, type Passage, type ResultGroup } from "../../smartSearch/util/libraryResults";
 
 export interface RelatedMaterial {
   documentId: string;
@@ -27,9 +28,13 @@ export interface RelatedMaterial {
   kind: string;
   /** Straight to the matching slide, heading or video moment when there is one, else the document. */
   link: string;
+  /** The document as the Library shows it, for a quick preview. */
+  group: ResultGroup;
+  /** The passage the row's link comes from, the one a quick preview frames or describes. */
+  passage: Passage;
 }
 
-/** The link itself when it is a web address (http or https), else null: nothing else is opened or copied. */
+/** The link itself when it is a web address (http or https), else null: nothing else is opened. */
 function webLink(link: string | null | undefined): string | null {
   if (!link) return null;
   try {
@@ -43,10 +48,19 @@ function webLink(link: string | null | undefined): string | null {
 /**
  * The best `limit` documents of a search, in the order it ranks them, one row per document however
  * many of its passages matched. A document with no web link (http or https) is left out: it could
- * be neither opened nor shared.
+ * not be opened. Each row also carries the Library's result group for its document and the passage
+ * of the source whose link the row uses, so the same preview the Library shows can be opened for it.
+ * `query` is the search keyword, which the Library's passage links are built with.
  */
-export function topMaterials(response: SmartSearchResponse | undefined, limit = 4): RelatedMaterial[] {
+export function topMaterials(
+  response: SmartSearchResponse | undefined,
+  query: string,
+  limit = 4,
+): RelatedMaterial[] {
   if (!response) return [];
+  const groups = new Map<string, ResultGroup>(
+    groupResults(response.sources, response.contents, query).map((g) => [g.documentId, g]),
+  );
   const titles = new Map<string, string>(response.contents.map((c) => [String(c.contentId), c.description]));
   const kinds = new Map<string, string>(
     response.contents.map((c) => [String(c.contentId), c.contentSubtype || c.contentType || ""]),
@@ -57,12 +71,17 @@ export function topMaterials(response: SmartSearchResponse | undefined, limit = 
     if (seen.has(source.documentId)) continue;
     const link = webLink(source.nativeLink) ?? webLink(source.driveLink);
     if (!link) continue;
+    const group = groups.get(source.documentId);
+    const passage = group?.passages.find((p) => p.source === source);
+    if (!group || !passage) continue;
     seen.add(source.documentId);
     out.push({
       documentId: source.documentId,
       title: titles.get(source.documentId) || source.title,
       kind: kinds.get(source.documentId) ?? "",
       link,
+      group,
+      passage,
     });
     if (out.length === limit) break;
   }
