@@ -256,7 +256,7 @@ export default function MeetingDetailPage() {
   const openLetter = (letter: LetterKey) => show("meddpicc", letter);
   const seek = (seconds: number) => playerRef.current?.seekTo(seconds);
   // A tracker mention counts its second from the call's start, as a quote on a deal does: the
-  // recording that moment falls in opens there, and a moment between parts plays where it is.
+  // recording that moment falls in opens there. A moment between parts shows an error instead.
   const seekMention = (mention: TrackerMention) => {
     const place = placeSecond(mention.offsetSeconds, recordings, DEFAULT_RECORDING, meeting?.recordings);
     if (place) seekLine(place);

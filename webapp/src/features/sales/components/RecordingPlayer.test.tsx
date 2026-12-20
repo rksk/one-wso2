@@ -109,4 +109,36 @@ describe("RecordingPlayer playing from a moment", () => {
     expect(video.currentTime).toBe(0);
     expect(play).toHaveBeenCalledTimes(1);
   });
+
+  it("applies the latest seek when a second one comes while the metadata is still loading", () => {
+    playback.loaded = false;
+    const handle = createRef<RecordingPlayerHandle>();
+    const onTimeUpdate = vi.fn();
+    const { container, rerender } = render(<RecordingPlayer meetingId={42} ref={handle} onTimeUpdate={onTimeUpdate} />);
+    handle.current?.seekTo(75);
+
+    playback.loaded = true;
+    rerender(<RecordingPlayer meetingId={42} ref={handle} onTimeUpdate={onTimeUpdate} />);
+    const video = container.querySelector("video") as HTMLVideoElement;
+    // The element is there but has no metadata yet (jsdom's readyState is HAVE_NOTHING).
+    handle.current?.seekTo(200);
+    fireEvent.loadedMetadata(video);
+    expect(video.currentTime).toBe(200);
+    expect(onTimeUpdate).toHaveBeenCalledWith(200);
+    expect(onTimeUpdate).not.toHaveBeenCalledWith(75);
+  });
+
+  it("drops a pending position once a seek can apply at once", () => {
+    const handle = createRef<RecordingPlayerHandle>();
+    const { container } = render(<RecordingPlayer meetingId={42} startAt={75} ref={handle} />);
+    const video = container.querySelector("video") as HTMLVideoElement;
+    Object.defineProperty(video, "readyState", { configurable: true, value: HTMLMediaElement.HAVE_METADATA });
+    video.scrollIntoView = vi.fn();
+    handle.current?.seekTo(200);
+    expect(video.currentTime).toBe(200);
+
+    // A later reload of the same element must not pull playback back to the old position.
+    fireEvent.loadedMetadata(video);
+    expect(video.currentTime).toBe(200);
+  });
 });

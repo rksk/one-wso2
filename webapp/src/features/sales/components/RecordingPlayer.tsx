@@ -76,13 +76,17 @@ const RecordingPlayer = forwardRef<RecordingPlayerHandle, {
   useImperativeHandle(ref, () => ({
     seekTo: (seconds: number) => {
       const video = videoRef.current;
-      if (!video) {
-        // Not loaded yet (the player shows a skeleton until it knows where the recording is):
-        // remembered, and applied with the position above once the metadata is read.
+      if (!video || video.readyState < HTMLMediaElement.HAVE_METADATA) {
+        // Not seekable yet (no element while the player shows a skeleton, or an element whose
+        // metadata is still loading): remembered, and applied once the metadata is read. A
+        // later seek replaces an earlier one, so the latest choice wins.
         resumeAtRef.current = seconds;
         playOnLoadRef.current = true;
         return;
       }
+      // Seekable now: anything still pending is older than this choice and must not undo it.
+      resumeAtRef.current = 0;
+      playOnLoadRef.current = false;
       video.currentTime = seconds;
       // Playing on seek is the behaviour a reader expects from clicking a line: they asked
       // to hear that part, not to park the playhead on it.
