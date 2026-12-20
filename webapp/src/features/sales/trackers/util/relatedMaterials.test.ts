@@ -54,6 +54,7 @@ describe("topMaterials", () => {
         ],
         [{ contentId: 7, description: "Kong comparison", createdOn: "2026-01-01 00:00:00", contentType: "FILE", contentSubtype: null }],
       ),
+      "kong",
     );
     expect(got.map(({ documentId, title, kind, link }) => ({ documentId, title, kind, link }))).toEqual([
       { documentId: "7", title: "Kong comparison", kind: "FILE", link: "https://drive.example/deck#slide=4" },
