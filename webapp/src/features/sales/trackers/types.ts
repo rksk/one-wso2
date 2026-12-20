@@ -20,6 +20,9 @@
 
 export type TrackerType = "COMPETITOR" | "TOPIC" | "PRODUCT" | "OBJECTION";
 
+/** Who sees a tracker: only the person who made it (PRIVATE), or everyone (SHARED). */
+export type TrackerScope = "PRIVATE" | "SHARED";
+
 /** One tracker: a named list of keywords looked for in call transcripts. */
 export interface Tracker {
   id: number;
@@ -29,7 +32,14 @@ export interface Tracker {
   keywords: string[];
   /** Phrases that cancel a match inside them, such as "Hong Kong" for Kong. */
   exclusions: string[];
-  /** Whether the signed-in user may change or delete it (a tracker admin). */
+  /** Who sees it. */
+  scope: TrackerScope;
+  /** Whether the signed-in user created it. */
+  mine: boolean;
+  /**
+   * Whether the signed-in user may change or delete it: the owner of a private tracker, the
+   * creator or a tracker admin of a shared one.
+   */
   canEdit: boolean;
   createdAt: string;
   updatedAt: string;

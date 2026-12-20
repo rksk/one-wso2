@@ -44,6 +44,9 @@ import { useTrackerOpened } from "../api/useTrackers";
 import { topMaterials } from "../util/relatedMaterials";
 import { filterByKeyword, filterBySide, markKeywords, ROLE_LABEL, type SideFilter } from "../util/trackerText";
 
+/** Said on a private tracker's chip: what "Private" means to the person reading it. */
+const PRIVATE_HINT = "Only you can see this tracker";
+
 /** Chip groups on the tab, in this order; a type with no tracker in the call is not shown. */
 const TYPE_GROUPS: readonly { type: TrackerType; label: string }[] = [
   { type: "COMPETITOR", label: "Competitors" },
@@ -147,14 +150,22 @@ export default function CallTrackersTab({
                     icon={
                       <Box
                         component="span"
-                        sx={{ width: 8, height: 8, borderRadius: "2px", bgcolor: entry === picked ? "common.white" : colorOf(entry), ml: "10px !important" }}
+                        sx={{
+                          width: 8,
+                          height: 8,
+                          borderRadius: "2px",
+                          bgcolor: entry === picked ? "common.white" : colorOf(entry),
+                          ml: "10px !important",
+                        }}
                       />
                     }
                     color={entry === picked ? "primary" : "default"}
                     variant={entry === picked ? "filled" : "outlined"}
                     onClick={() => setPickedId(entry.tracker.id)}
                     aria-pressed={entry === picked}
-                    aria-label={`${entry.tracker.name} tracker, ${entry.count} ${entry.count === 1 ? "mention" : "mentions"}`}
+                    aria-label={`${entry.tracker.name} tracker, ${entry.count} ${
+                      entry.count === 1 ? "mention" : "mentions"
+                    }`}
                   />
                 ))}
               </Stack>
@@ -166,7 +177,13 @@ export default function CallTrackersTab({
       <Stack direction="row" sx={{ flexWrap: "wrap", gap: 2.5, alignItems: "flex-start" }}>
         <Box sx={{ flex: "1 1 460px", minWidth: 0 }}>
           {/* Keyed so the keyword filter starts over for each tracker, and for each call. */}
-          <TrackerCard key={`${data?.meetingId}-${picked.tracker.id}`} entry={picked} side={side} onSide={setSide} onSeek={onSeek} />
+          <TrackerCard
+            key={`${data?.meetingId}-${picked.tracker.id}`}
+            entry={picked}
+            side={side}
+            onSide={setSide}
+            onSeek={onSeek}
+          />
         </Box>
         <Box sx={{ flex: "1 1 320px", maxWidth: 480, minWidth: 0 }}>
           <RelatedMaterials key={picked.tracker.id} entry={picked} />
@@ -201,6 +218,11 @@ function TrackerCard({
             · {entry.count} {entry.count === 1 ? "mention" : "mentions"} in this call
           </Typography>
         </Typography>
+        {tracker.scope === "PRIVATE" && (
+          <Tooltip title={PRIVATE_HINT}>
+            <Chip size="small" variant="outlined" label="Private" aria-label={`Private tracker. ${PRIVATE_HINT}`} />
+          </Tooltip>
+        )}
         <Stack direction="row" spacing={1} sx={{ ml: "auto", alignItems: "center" }}>
           <Typography variant="overline" color="text.secondary">
             Said by
@@ -239,12 +261,21 @@ function TrackerCard({
       )}
 
       {shown.length === 0 ? (
-        <Typography variant="body2" color="text.secondary" sx={{ px: 2.5, py: 2, borderTop: 1, borderColor: "divider" }}>
+        <Typography
+          variant="body2"
+          color="text.secondary"
+          sx={{ px: 2.5, py: 2, borderTop: 1, borderColor: "divider" }}
+        >
           No mention matches this filter.
         </Typography>
       ) : (
         shown.map((mention) => (
-          <MentionRow key={`${mention.transcriptName}:${mention.line}`} mention={mention} exclusions={tracker.exclusions ?? []} onSeek={onSeek} />
+          <MentionRow
+            key={`${mention.transcriptName}:${mention.line}`}
+            mention={mention}
+            exclusions={tracker.exclusions ?? []}
+            onSeek={onSeek}
+          />
         ))
       )}
     </Paper>
@@ -263,7 +294,11 @@ function MentionRow({
   const customer = mention.authorRole === "CUSTOMER";
   const role = mention.authorRole !== "UNKNOWN" ? ROLE_LABEL[mention.authorRole] : null;
   return (
-    <Stack direction="row" spacing={2} sx={{ alignItems: "flex-start", px: 2.5, py: 2, borderTop: 1, borderColor: "divider" }}>
+    <Stack
+      direction="row"
+      spacing={2}
+      sx={{ alignItems: "flex-start", px: 2.5, py: 2, borderTop: 1, borderColor: "divider" }}
+    >
       <Button
         variant="outlined"
         color="inherit"

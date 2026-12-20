@@ -49,6 +49,8 @@ const tracker = (id: number, name: string, keywords: string[]) => ({
   active: true,
   keywords,
   exclusions: [] as string[],
+  scope: "SHARED" as "PRIVATE" | "SHARED",
+  mine: false,
   canEdit: false,
   createdAt: "2026-12-01T00:00:00Z",
   updatedAt: "2026-12-01T00:00:00Z",
@@ -107,6 +109,25 @@ describe("CallTrackersTab", () => {
     expect(within(section).getAllByText(/^Choreo Labs · Priya$/, { selector: ".MuiChip-label" })).toHaveLength(1);
     // The Trackers page is not part of this tab: no link to it.
     expect(within(section).queryByRole("link", { name: /Trackers/ })).not.toBeInTheDocument();
+  });
+
+  it("marks a private tracker with a chip that says only the user sees it", async () => {
+    const data: CallTrackers = {
+      ...kong,
+      trackers: [{ ...kong.trackers[0], tracker: { ...kong.trackers[0].tracker, scope: "PRIVATE", mine: true } }],
+    };
+    renderTab({ data });
+    const section = screen.getByRole("region", { name: "Kong tracker" });
+    const chip = within(section).getByLabelText(/Private tracker/);
+    expect(chip).toHaveTextContent("Private");
+    await userEvent.hover(chip);
+    expect(await screen.findByText("Only you can see this tracker")).toBeInTheDocument();
+  });
+
+  it("shows no private chip on a shared tracker", () => {
+    renderTab();
+    const section = screen.getByRole("region", { name: "Kong tracker" });
+    expect(within(section).queryByText("Private")).not.toBeInTheDocument();
   });
 
   it("counts the trackers, mentions and what the customer said", () => {
