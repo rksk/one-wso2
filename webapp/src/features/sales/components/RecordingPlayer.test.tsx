@@ -28,7 +28,7 @@ vi.mock("../api/useSalesData", () => ({
 }));
 
 import { createRef } from "react";
-import { fireEvent, render } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import RecordingPlayer, { type RecordingPlayerHandle } from "./RecordingPlayer";
 
 // jsdom has no media engine: play() is "not implemented" there and returns nothing.
@@ -120,6 +120,7 @@ describe("RecordingPlayer playing from a moment", () => {
     playback.loaded = true;
     rerender(<RecordingPlayer meetingId={42} ref={handle} onTimeUpdate={onTimeUpdate} />);
     const video = container.querySelector("video") as HTMLVideoElement;
+    video.scrollIntoView = vi.fn();
     // The element is there but has no metadata yet (jsdom's readyState is HAVE_NOTHING).
     handle.current?.seekTo(200);
     fireEvent.loadedMetadata(video);
@@ -140,5 +141,34 @@ describe("RecordingPlayer playing from a moment", () => {
     // A later reload of the same element must not pull playback back to the old position.
     fireEvent.loadedMetadata(video);
     expect(video.currentTime).toBe(200);
+  });
+
+  it("brings the player into view for a seek it has to hold while the metadata loads", () => {
+    const handle = createRef<RecordingPlayerHandle>();
+    const { container } = render(<RecordingPlayer meetingId={42} ref={handle} />);
+    const video = container.querySelector("video") as HTMLVideoElement;
+    video.scrollIntoView = vi.fn();
+    handle.current?.seekTo(120);
+    expect(video.scrollIntoView).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops a seek made while the error alert shows, so Try again starts fresh", async () => {
+    const handle = createRef<RecordingPlayerHandle>();
+    const { container } = render(<RecordingPlayer meetingId={42} ref={handle} />);
+    // A second failure after the one silent retry shows the alert in place of the player.
+    fireEvent.error(container.querySelector("video") as HTMLVideoElement);
+    await act(async () => {});
+    fireEvent.error(container.querySelector("video") as HTMLVideoElement);
+    await act(async () => {});
+    expect(container.querySelector("video")).toBeNull();
+
+    handle.current?.seekTo(300);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    });
+    const video = container.querySelector("video") as HTMLVideoElement;
+    fireEvent.loadedMetadata(video);
+    expect(video.currentTime).toBe(0);
+    expect(play).not.toHaveBeenCalled();
   });
 });

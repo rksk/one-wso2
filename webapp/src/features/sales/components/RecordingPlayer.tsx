@@ -14,7 +14,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-import { forwardRef, useCallback, useImperativeHandle, useRef, useState } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { Alert, Box, Button, Paper, Skeleton } from "@wso2/oxygen-ui";
 import { HttpError } from "@api/http";
 import { useRecordingPlayback } from "../api/useSalesData";
@@ -72,16 +72,23 @@ const RecordingPlayer = forwardRef<RecordingPlayerHandle, {
   const resumeAtRef = useRef(startAt ?? 0);
   // Whether to play from that position even when it is 0.
   const playOnLoadRef = useRef(playOnStart ?? false);
+  // Whether an error alert shows instead of the player, for seekTo, which is made once.
+  const failedRef = useRef(false);
 
   useImperativeHandle(ref, () => ({
     seekTo: (seconds: number) => {
       const video = videoRef.current;
+      // An error alert stands in for the player: nothing can play, and a seek held now would
+      // start an old moment long after the viewer moved on, once they press Try again.
+      if (!video && failedRef.current) return;
       if (!video || video.readyState < HTMLMediaElement.HAVE_METADATA) {
         // Not seekable yet (no element while the player shows a skeleton, or an element whose
         // metadata is still loading): remembered, and applied once the metadata is read. A
         // later seek replaces an earlier one, so the latest choice wins.
         resumeAtRef.current = seconds;
         playOnLoadRef.current = true;
+        // Brought into view now, as an immediate seek is: the metadata handler only seeks.
+        video?.scrollIntoView({ behavior: "smooth", block: "nearest" });
         return;
       }
       // Seekable now: anything still pending is older than this choice and must not undo it.
@@ -101,6 +108,14 @@ const RecordingPlayer = forwardRef<RecordingPlayerHandle, {
   // rather than blaming the viewer for a token they never saw.
   const [playbackFailed, setPlaybackFailed] = useState(false);
   const retriedRef = useRef(false);
+  useEffect(() => {
+    failedRef.current = Boolean(error) || playbackFailed;
+    // A position held for a load that failed belongs to that load: Try again starts fresh.
+    if (failedRef.current) {
+      resumeAtRef.current = 0;
+      playOnLoadRef.current = false;
+    }
+  }, [error, playbackFailed]);
 
   /**
    * Recover from a token that expired mid-playback.
