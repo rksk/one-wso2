@@ -48,7 +48,9 @@ function webLink(link: string | null | undefined): string | null {
 export function topMaterials(response: SmartSearchResponse | undefined, limit = 4): RelatedMaterial[] {
   if (!response) return [];
   const titles = new Map<string, string>(response.contents.map((c) => [String(c.contentId), c.description]));
-  const kinds = new Map<string, string>(response.contents.map((c) => [String(c.contentId), c.contentSubtype || c.contentType || ""]));
+  const kinds = new Map<string, string>(
+    response.contents.map((c) => [String(c.contentId), c.contentSubtype || c.contentType || ""]),
+  );
   const seen = new Set<string>();
   const out: RelatedMaterial[] = [];
   for (const source of response.sources) {
@@ -56,7 +58,12 @@ export function topMaterials(response: SmartSearchResponse | undefined, limit = 
     const link = webLink(source.nativeLink) ?? webLink(source.driveLink);
     if (!link) continue;
     seen.add(source.documentId);
-    out.push({ documentId: source.documentId, title: titles.get(source.documentId) || source.title, kind: kinds.get(source.documentId) ?? "", link });
+    out.push({
+      documentId: source.documentId,
+      title: titles.get(source.documentId) || source.title,
+      kind: kinds.get(source.documentId) ?? "",
+      link,
+    });
     if (out.length === limit) break;
   }
   return out;
