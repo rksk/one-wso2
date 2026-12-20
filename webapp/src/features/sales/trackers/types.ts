@@ -41,6 +41,12 @@ export interface Tracker {
    * creator or a tracker admin of a shared one.
    */
   canEdit: boolean;
+  /**
+   * True while the tracker's matches do not yet reflect its current keywords and exclusions: the
+   * backend checks a new or edited tracker against past calls shortly after it is saved, and its
+   * matches may be missing or out of date until then.
+   */
+  scanPending: boolean;
   createdAt: string;
   updatedAt: string;
 }

@@ -16,7 +16,7 @@
 
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import type { SmartSearchResponse } from "../../smartSearch/api/smartSearchTypes";
@@ -50,6 +50,7 @@ const tracker = (id: number, name: string, keywords: string[]) => ({
   scope: "SHARED" as "PRIVATE" | "SHARED",
   mine: false,
   canEdit: false,
+  scanPending: false,
   createdAt: "2026-12-01T00:00:00Z",
   updatedAt: "2026-12-01T00:00:00Z",
 });
@@ -149,6 +150,25 @@ describe("CallTrackersTab", () => {
     expect(chip).toHaveTextContent("Private");
     await userEvent.hover(chip);
     expect(await screen.findByText("Only you can see this tracker")).toBeInTheDocument();
+  });
+
+  it("shows a Checking past calls chip only on a tracker that is still being checked", () => {
+    renderTab();
+    expect(screen.queryByText("Checking past calls")).not.toBeInTheDocument();
+    cleanup();
+    const data: CallTrackers = {
+      ...kong,
+      trackers: [{ ...kong.trackers[0], tracker: { ...kong.trackers[0].tracker, scanPending: true } }],
+    };
+    renderTab({ data });
+    const section = screen.getByRole("region", { name: "Kong tracker" });
+    expect(within(section).getByText("Checking past calls")).toBeInTheDocument();
+  });
+
+  it("promises no time for a new call's mentions", () => {
+    renderTab({ data: { meetingId: 7, trackers: [] } });
+    expect(screen.getByText(/soon after its transcript is stored/)).toBeInTheDocument();
+    expect(screen.queryByText(/minutes/)).not.toBeInTheDocument();
   });
 
   it("shows no private chip on a shared tracker", () => {

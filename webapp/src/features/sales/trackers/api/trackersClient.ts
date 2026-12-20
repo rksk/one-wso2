@@ -20,13 +20,18 @@
 
 import { authedGet, authedPost } from "@api/http";
 import { echoServiceUrls } from "@config/apiConfig";
-import type { CallTrackers } from "../types";
+import type { CallTrackers, Tracker } from "../types";
 
 export interface TrackersClient {
   /** The trackers that came up in one call, with each mention. */
   callTrackers(meetingId: number): Promise<CallTrackers>;
   /** Records that the user opened or copied a Flight Deck item from the tracker's tab. Usage counting only. */
   opened(trackerId: number): Promise<void>;
+}
+
+/** A tracker as the backend sent it; an older backend leaves `scanPending` out, which means not pending. */
+export function normaliseTracker(tracker: Tracker): Tracker {
+  return { ...tracker, scanPending: tracker.scanPending === true };
 }
 
 export function httpTrackersClient(getAccessToken: () => Promise<string>): TrackersClient {
@@ -36,7 +41,8 @@ export function httpTrackersClient(getAccessToken: () => Promise<string>): Track
         echoServiceUrls.callTrackers(meetingId),
         await getAccessToken(),
       );
-      return { meetingId: body.meetingId ?? meetingId, trackers: body.trackers ?? [] };
+      const trackers = (body.trackers ?? []).map((entry) => ({ ...entry, tracker: normaliseTracker(entry.tracker) }));
+      return { meetingId: body.meetingId ?? meetingId, trackers };
     },
     opened: async (trackerId) => {
       await authedPost<unknown>(echoServiceUrls.trackerOpened(trackerId), await getAccessToken(), undefined);

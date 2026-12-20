@@ -42,6 +42,7 @@ import { formatOffset } from "../../api/salesTypes";
 import { libraryPath, smartSearchSourceName } from "../../smartSearch/smartSearchPaths";
 import { useSmartSearchSources } from "../../smartSearch/api/useSmartSearch";
 import PreviewPanel from "../../smartSearch/components/PreviewPanel";
+import CheckingChip from "./CheckingChip";
 import type { CallTracker, CallTrackers, TrackerMention, TrackerType } from "../types";
 import { useTrackerOpened } from "../api/useTrackers";
 import { topMaterials, type RelatedMaterial } from "../util/relatedMaterials";
@@ -69,8 +70,9 @@ const DOT_COLORS = ["#FF3900", "#7C5CFF", "#2BB3A3", "#F5A524", "#2F5BD3", "#D63
  * picked tracker's keyword, found through the Ask Sales search for the tracker on show only, so
  * opening a call searches once, not for every keyword on it.
  *
- * Matching is by words, not meaning, so the tab says so where nothing came up; and a call's
- * mentions arrive a few minutes after its transcript does.
+ * Matching is by words, not meaning, so the tab says so where nothing came up; a call's mentions
+ * arrive soon after its transcript is stored; and a tracker still being checked against past calls
+ * carries a chip, as its mentions may be out of date.
  */
 export default function CallTrackersTab({
   data,
@@ -119,7 +121,7 @@ export default function CallTrackersTab({
     return (
       <Typography variant="body2" color="text.secondary">
         None of the tracked keywords came up in this call. Trackers match the words that are listed,
-        not what was meant, and a new call shows its mentions a few minutes after its transcript is ready.
+        not what was meant, and a new call shows its mentions soon after its transcript is stored.
       </Typography>
     );
   }
@@ -221,6 +223,7 @@ function TrackerCard({
             · {entry.count} {entry.count === 1 ? "mention" : "mentions"} in this call
           </Typography>
         </Typography>
+        {tracker.scanPending && <CheckingChip />}
         {tracker.scope === "PRIVATE" && (
           <Tooltip title={PRIVATE_HINT}>
             <Chip size="small" variant="outlined" label="Private" aria-label={`Private tracker. ${PRIVATE_HINT}`} />
