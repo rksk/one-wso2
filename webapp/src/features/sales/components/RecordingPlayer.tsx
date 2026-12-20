@@ -91,14 +91,20 @@ const RecordingPlayer = forwardRef<RecordingPlayerHandle, {
         resumeAtRef.current = seconds;
         playOnLoadRef.current = true;
         // Brought into view as an immediate seek is: now if the element is there, else once
-        // the metadata handler applies the seek.
-        if (video) video.scrollIntoView({ behavior: "smooth", block: "nearest" });
-        else scrollOnLoadRef.current = true;
+        // the metadata handler applies the seek. Scrolling now also settles an earlier held
+        // seek's deferred scroll, so the metadata handler does not move the page a second time.
+        if (video) {
+          scrollOnLoadRef.current = false;
+          video.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        } else {
+          scrollOnLoadRef.current = true;
+        }
         return;
       }
       // Seekable now: anything still pending is older than this choice and must not undo it.
       resumeAtRef.current = 0;
       playOnLoadRef.current = false;
+      scrollOnLoadRef.current = false;
       video.currentTime = seconds;
       // Playing on seek is the behaviour a reader expects from clicking a line: they asked
       // to hear that part, not to park the playhead on it.

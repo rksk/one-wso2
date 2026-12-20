@@ -168,6 +168,24 @@ describe("RecordingPlayer playing from a moment", () => {
     expect(video.scrollIntoView).toHaveBeenCalledTimes(1);
   });
 
+  it("scrolls once when a seek held before mount is followed by another while the metadata loads", () => {
+    playback.loaded = false;
+    const handle = createRef<RecordingPlayerHandle>();
+    const { container, rerender } = render(<RecordingPlayer meetingId={42} ref={handle} />);
+    handle.current?.seekTo(75);
+
+    playback.loaded = true;
+    rerender(<RecordingPlayer meetingId={42} ref={handle} />);
+    const video = container.querySelector("video") as HTMLVideoElement;
+    video.scrollIntoView = vi.fn();
+    handle.current?.seekTo(200);
+    expect(video.scrollIntoView).toHaveBeenCalledTimes(1);
+
+    fireEvent.loadedMetadata(video);
+    expect(video.currentTime).toBe(200);
+    expect(video.scrollIntoView).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps the page's opening position through a failure and Try again", async () => {
     const { container } = render(<RecordingPlayer meetingId={42} startAt={760} />);
     fireEvent.error(container.querySelector("video") as HTMLVideoElement);
