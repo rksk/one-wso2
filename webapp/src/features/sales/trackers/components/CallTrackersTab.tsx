@@ -470,6 +470,8 @@ function RelatedMaterials({ entry }: { entry: CallTracker }) {
                     component="a"
                     href={m.link}
                     onClick={() => reportOpened(entry.tracker.id)}
+                    // A middle-click opens the link in a new tab without a click event.
+                    onAuxClick={(e) => e.button === 1 && reportOpened(entry.tracker.id)}
                     target="_blank"
                     rel="noopener noreferrer"
                     aria-label={`Open ${m.title} in ${sourceName}`}

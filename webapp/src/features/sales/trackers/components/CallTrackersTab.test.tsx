@@ -16,7 +16,7 @@
 
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import type { SmartSearchResponse } from "../../smartSearch/api/smartSearchTypes";
@@ -322,6 +322,23 @@ describe("CallTrackersTab", () => {
     const link = screen.getByRole("link", { name: /Open Kong battlecard in/ });
     link.addEventListener("click", (e) => e.preventDefault());
     await userEvent.click(link);
+    expect(opened).toHaveBeenCalledTimes(1);
+    expect(opened).toHaveBeenCalledWith(1);
+  });
+
+  it("reports an open of a Flight Deck item by a middle-click, and not by another button", () => {
+    search.data = {
+      answer: null,
+      sources: [
+        { content: "", title: "Kong vs Choreo", page: 1, similarityScore: 0.9, documentId: "5", unitLabel: "Slide", fileExtension: "pptx", source: "drive", driveLink: "https://drive.example/5", nativeLink: "" },
+      ],
+      contents: [{ contentId: 5, description: "Kong battlecard", createdOn: "2026-12-01 00:00:00.000000", contentType: "document", contentSubtype: "Battlecard" }],
+    };
+    renderTab();
+    const link = screen.getByRole("link", { name: /Open Kong battlecard in/ });
+    fireEvent(link, new MouseEvent("auxclick", { bubbles: true, button: 2 }));
+    expect(opened).not.toHaveBeenCalled();
+    fireEvent(link, new MouseEvent("auxclick", { bubbles: true, button: 1 }));
     expect(opened).toHaveBeenCalledTimes(1);
     expect(opened).toHaveBeenCalledWith(1);
   });
