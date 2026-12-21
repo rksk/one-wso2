@@ -14,7 +14,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
   Button,
@@ -62,6 +62,14 @@ export default function ReplaceTranscriptDialog({
   const [text, setText] = useState("");
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  // A save outlives the dialog when the page moves on to another call: it then closes nothing.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const transcriptName = parts.some((p) => p.transcriptName === chosen) ? (chosen as string) : defaultTranscriptName;
   const parsed = useMemo(() => (text.trim() ? parseTranscriptText(text) : null), [text]);
@@ -72,13 +80,14 @@ export default function ReplaceTranscriptDialog({
     setFailure(null);
     try {
       await onSave({ transcriptName, lines: parsed.lines });
+      if (!mounted.current) return;
       setText("");
       setChosen(null);
       onClose();
     } catch (error: unknown) {
-      setFailure(describeError(error));
+      if (mounted.current) setFailure(describeError(error));
     } finally {
-      setSaving(false);
+      if (mounted.current) setSaving(false);
     }
   };
 
@@ -94,6 +103,7 @@ export default function ReplaceTranscriptDialog({
               label="Transcript part"
               value={transcriptName}
               onChange={(e) => setChosen(e.target.value)}
+              disabled={saving}
             >
               {parts.map((part) => (
                 <MenuItem key={part.transcriptName} value={part.transcriptName}>
@@ -111,6 +121,7 @@ export default function ReplaceTranscriptDialog({
             placeholder={"[00:05] Jane Doe: We use Kong today.\nTester Two: How many gateways?"}
             value={text}
             onChange={(e) => setText(e.target.value)}
+            disabled={saving}
             slotProps={{ htmlInput: { "aria-label": "Transcript text" } }}
           />
           <Typography variant="caption" color="text.secondary">

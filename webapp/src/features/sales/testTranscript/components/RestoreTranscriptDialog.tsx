@@ -14,7 +14,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Typography } from "@wso2/oxygen-ui";
 import { describeError } from "../../util/salesError";
 
@@ -33,17 +33,31 @@ export default function RestoreTranscriptDialog({
 }) {
   const [working, setWorking] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  // This dialog stays mounted between confirmations: a new one starts without the last one's error.
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setFailure(null);
+  }
+  // A restore outlives the dialog when the page moves on to another call: it then closes nothing.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const confirm = async () => {
     setWorking(true);
     setFailure(null);
     try {
       await onConfirm();
-      onClose();
+      if (mounted.current) onClose();
     } catch (error: unknown) {
-      setFailure(describeError(error));
+      if (mounted.current) setFailure(describeError(error));
     } finally {
-      setWorking(false);
+      if (mounted.current) setWorking(false);
     }
   };
 

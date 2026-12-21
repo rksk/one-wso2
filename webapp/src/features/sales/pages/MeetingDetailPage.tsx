@@ -112,6 +112,8 @@ export default function MeetingDetailPage() {
   // moment, which may be the very start of the part; picking a part by hand does not.
   const [startPlays, setStartPlays] = useState(false);
 
+  const [replaceOpen, setReplaceOpen] = useState(false);
+  const [restoreName, setRestoreName] = useState<string | null>(null);
   const [clockOwner, setClockOwner] = useState(meetingId);
   if (clockOwner !== meetingId) {
     setClockOwner(meetingId);
@@ -120,6 +122,9 @@ export default function MeetingDetailPage() {
     setChosenRecordingId(null);
     setStartAt(0);
     setStartPlays(false);
+    // A dialog opened on the call before belongs to that call.
+    setReplaceOpen(false);
+    setRestoreName(null);
   }
   const { data: meeting, isLoading, error } = useMeeting(validId ? meetingId : null);
   // The tab, the Letter and the moment to open at all live in the URL; read below.
@@ -156,8 +161,6 @@ export default function MeetingDetailPage() {
   // in place of the recording's own. Undefined wherever that is unavailable: nothing changes.
   const testTranscript = useTestTranscript(meeting ? meetingId : null).data;
   const canReplaceTranscript = testTranscript?.canReplace === true;
-  const [replaceOpen, setReplaceOpen] = useState(false);
-  const [restoreName, setRestoreName] = useState<string | null>(null);
   const sections: TranscriptSection[] = useMemo(
     () =>
       transcriptQueries.map((query, i) => {
@@ -201,16 +204,19 @@ export default function MeetingDetailPage() {
   // The timeline draws the lines spoken during the recording being played, timed from its
   // start. Without parts (a meeting from before they were listed) it reads the transcript
   // itself, as it always did.
+  // A call without parts whose transcript was replaced is the exception: the timeline would
+  // read the recording's own transcript, so it is given the replaced lines as well.
+  const hasReplacedPart = sections.some((section) => section.notice !== undefined);
   const timelineLines = useMemo(
     () =>
-      recordings.length === 0
+      recordings.length === 0 && !hasReplacedPart
         ? undefined
         : sections.flatMap((section) =>
             section.lines
-              .filter(({ place }) => place?.recordingId === selected?.id)
+              .filter(({ place }) => place?.recordingId === playingId)
               .map(({ line, place }) => ({ ...line, offsetSeconds: (place as LinePlace).offsetSeconds })),
           ),
-    [recordings, sections, selected],
+    [recordings, sections, playingId, hasReplacedPart],
   );
 
   // Switch to another recording, starting it at a position (0 for its start).
@@ -253,7 +259,7 @@ export default function MeetingDetailPage() {
       showError(describeError(error));
     }
   };
-  const testTranscriptMutations = useTestTranscriptMutations(meetingId);
+  const testTranscriptMutations = useTestTranscriptMutations();
   // The parts the call's test transcript covers that this page can open, labelled as the tab is.
   const testParts = (testTranscript?.parts ?? [])
     .filter((p) => transcripts[p.partNumber - 1])
@@ -266,12 +272,12 @@ export default function MeetingDetailPage() {
   const defaultTestPart = (testTranscript?.parts.find((p) => p.partNumber === shownIndex + 1) ?? testTranscript?.parts[0])
     ?.transcriptName;
   const replaceTranscript = async (request: ReplaceTestTranscriptRequest) => {
-    await testTranscriptMutations.replace.mutateAsync(request);
+    await testTranscriptMutations.replace.mutateAsync({ meetingId, request });
     showSuccess("Transcript replaced. Echo is analysing the new text again.");
   };
   const restoreTranscript = async () => {
     if (!restoreName) return;
-    await testTranscriptMutations.restore.mutateAsync(restoreName);
+    await testTranscriptMutations.restore.mutateAsync({ meetingId, transcriptName: restoreName });
     showSuccess("Original transcript restored. Echo is analysing it again.");
   };
   const reanalysis = meeting
@@ -598,6 +604,7 @@ export default function MeetingDetailPage() {
           {canReplaceTranscript && (
             <>
               <ReplaceTranscriptDialog
+                key={`replace-${meetingId}`}
                 open={replaceOpen}
                 parts={testParts}
                 defaultTranscriptName={defaultTestPart ?? ""}
@@ -606,6 +613,7 @@ export default function MeetingDetailPage() {
                 onSave={replaceTranscript}
               />
               <RestoreTranscriptDialog
+                key={`restore-${meetingId}`}
                 open={restoreName !== null}
                 partLabel={testParts.find((p) => p.transcriptName === restoreName)?.label ?? "This part"}
                 onClose={() => setRestoreName(null)}

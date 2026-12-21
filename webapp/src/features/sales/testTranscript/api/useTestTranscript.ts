@@ -41,38 +41,59 @@ function useTestTranscriptBasis() {
 
 /**
  * The call's replaced transcript parts, or undefined while loading and wherever the feature is
- * unavailable (404, a network error, no Echo backend).
+ * unavailable (404, a network error, no Echo backend). A failed read hides what an earlier read
+ * of the same call returned: the feature is unavailable, not out of date.
  */
 export function useTestTranscript(meetingId: number | null) {
   const { client, userSub, ready } = useTestTranscriptBasis();
-  return useQuery<TestTranscript>({
+  const query = useQuery<TestTranscript>({
     queryKey: ["test-transcript", userSub, meetingId],
     enabled: ready && meetingId !== null,
     queryFn: () => client.get(meetingId as number),
     staleTime: 60 * 1000,
+    // Another tester may have replaced a part while this call was closed. The app default does
+    // not look again on open; here a stale answer is read again.
+    refetchOnMount: true,
     // An answer other than 200 is the feature being off, not a blip worth asking again.
     retry: false,
   });
+  return { data: query.isError ? undefined : query.data };
 }
 
-/** Replace and restore one part. Each looks at the call's test transcript again, and at what Echo derives from it. */
-export function useTestTranscriptMutations(meetingId: number) {
+/** What a replace asks for. The call is part of it, so a page that moves on to another call cannot redirect it. */
+export interface ReplaceTranscriptVariables {
+  meetingId: number;
+  request: ReplaceTestTranscriptRequest;
+}
+
+/** What a restore asks for: the call and the part, fixed when the tester confirmed. */
+export interface RestoreTranscriptVariables {
+  meetingId: number;
+  transcriptName: string;
+}
+
+/**
+ * Replace and restore one part. Each looks at the call's test transcript again, and at what Echo
+ * derives from it. The call comes with each request rather than from the page rendering now, so
+ * a write started on one call is never sent to, or refreshed for, another.
+ */
+export function useTestTranscriptMutations() {
   const { client, userSub } = useTestTranscriptBasis();
   const qc = useQueryClient();
-  const refresh = async () => {
+  const refresh = async (meetingId: number) => {
     await Promise.all([
       qc.invalidateQueries({ queryKey: ["test-transcript", userSub, meetingId] }),
       qc.invalidateQueries({ queryKey: ["call-trackers", userSub] }),
       qc.invalidateQueries({ queryKey: ["meddpicc-coverage"] }),
     ]);
   };
-  const replace = useMutation<void, Error, ReplaceTestTranscriptRequest>({
-    mutationFn: (request) => client.replace(meetingId, request),
-    onSuccess: refresh,
+  const replace = useMutation<void, Error, ReplaceTranscriptVariables>({
+    mutationFn: ({ meetingId, request }) => client.replace(meetingId, request),
+    onSuccess: (_data, { meetingId }) => refresh(meetingId),
   });
-  const restore = useMutation<void, Error, string>({
-    mutationFn: (transcriptName) => client.restore(meetingId, transcriptName),
-    onSuccess: refresh,
+  const restore = useMutation<void, Error, RestoreTranscriptVariables>({
+    mutationFn: ({ meetingId, transcriptName }) => client.restore(meetingId, transcriptName),
+    onSuccess: (_data, { meetingId }) => refresh(meetingId),
   });
   return { replace, restore };
 }

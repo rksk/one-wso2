@@ -127,7 +127,10 @@ vi.mock("../components/RecordingPlayer", async () => {
   });
   return { default: Player };
 });
-vi.mock("../components/SpeakerTimeline", () => ({ default: () => <div>timeline</div> }));
+// Says whether the page gave it lines to draw, and how many, or left it to read the transcript.
+vi.mock("../components/SpeakerTimeline", () => ({
+  default: ({ lines }: { lines?: unknown[] }) => <div>{lines ? `timeline of ${lines.length} lines` : "timeline"}</div>,
+}));
 vi.mock("../components/SmartNotesPanel", () => ({
   default: ({ smartNoteId }: { smartNoteId?: number }) => <div>smart notes {smartNoteId ?? "default"}</div>,
 }));
@@ -195,7 +198,7 @@ vi.mock("@context/perspective/PerspectiveContext", () => ({
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router";
+import { Link, MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { RailBadgeProvider } from "@components/side-rail/RailBadgeProvider";
 import { setSalesPreviewMembership } from "@config/salesPreview";
 import MeetingDetailPage from "./MeetingDetailPage";
@@ -211,6 +214,7 @@ const renderAt = (path: string) =>
       <MemoryRouter initialEntries={[path]}>
         <RailBadgeProvider>
           <Where />
+          <Link to="/sales/meetings/8?tab=transcript">Next call</Link>
           <Routes>
             <Route path="/sales/meetings/:meetingId" element={<MeetingDetailPage />} />
           </Routes>
@@ -678,8 +682,11 @@ describe("MeetingDetailPage test transcripts", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
 
     expect(replaceMutate).toHaveBeenCalledWith({
-      transcriptName: NAME,
-      lines: [{ speaker: "Jane Doe", text: "We use Kong today.", offsetSeconds: 12 }],
+      meetingId: 7,
+      request: {
+        transcriptName: NAME,
+        lines: [{ speaker: "Jane Doe", text: "We use Kong today.", offsetSeconds: 12 }],
+      },
     });
     await waitFor(() => expect(showSuccess).toHaveBeenCalledWith(expect.stringContaining("analysing")));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
@@ -704,7 +711,77 @@ describe("MeetingDetailPage test transcripts", () => {
     const dialog = await screen.findByRole("dialog");
     expect(restoreMutate).not.toHaveBeenCalled();
     await userEvent.click(within(dialog).getByRole("button", { name: "Restore original" }));
-    expect(restoreMutate).toHaveBeenCalledWith(NAME);
+    expect(restoreMutate).toHaveBeenCalledWith({ meetingId: 7, transcriptName: NAME });
     await waitFor(() => expect(showSuccess).toHaveBeenCalled());
+  });
+  it("keeps the fields as they were sent while the text is being saved", async () => {
+    let finish: () => void = () => {};
+    replaceMutate.mockImplementationOnce(
+      () => new Promise<undefined>((resolve) => (finish = () => resolve(undefined))),
+    );
+    state.testTranscript = { canReplace: true, parts: [{ transcriptName: NAME, partNumber: 1, replaced: false }] };
+    renderAt("/sales/meetings/7?tab=transcript");
+    await userEvent.click(screen.getByRole("button", { name: "Replace transcript (test)" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Transcript text" }), "A: hi");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(within(dialog).getByRole("textbox", { name: "Transcript text" })).toBeDisabled();
+    finish();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("does not carry a typed replacement over to the next call", async () => {
+    state.testTranscript = { canReplace: true, parts: [{ transcriptName: NAME, partNumber: 1, replaced: false }] };
+    renderAt("/sales/meetings/7?tab=transcript");
+    await userEvent.click(screen.getByRole("button", { name: "Replace transcript (test)" }));
+    const field = within(await screen.findByRole("dialog")).getByRole("textbox", { name: "Transcript text" });
+    await userEvent.type(field, "A: hi");
+
+    await userEvent.click(screen.getByRole("link", { name: "Next call", hidden: true }));
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/sales/meetings/8"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole("button", { name: "Replace transcript (test)" }));
+    expect(within(await screen.findByRole("dialog")).getByRole("textbox", { name: "Transcript text" })).toHaveValue("");
+  });
+
+  it("does not carry a restore confirmation over to the next call", async () => {
+    state.testTranscript = { canReplace: true, parts: [replacedPart] };
+    renderAt("/sales/meetings/7?tab=transcript");
+    await userEvent.click(screen.getByRole("button", { name: "Restore original" }));
+    await screen.findByRole("dialog");
+
+    await userEvent.click(screen.getByRole("link", { name: "Next call", hidden: true }));
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/sales/meetings/8"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(restoreMutate).not.toHaveBeenCalled();
+  });
+
+  it("opens a new restore confirmation without the last one's error", async () => {
+    restoreMutate.mockRejectedValueOnce(new Error("Not allowed"));
+    state.testTranscript = { canReplace: true, parts: [replacedPart] };
+    renderAt("/sales/meetings/7?tab=transcript");
+    await userEvent.click(screen.getByRole("button", { name: "Restore original" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Restore original" }));
+    expect(await within(dialog).findByText("Not allowed")).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole("button", { name: "Restore original" }));
+    expect(await screen.findByRole("dialog")).not.toHaveTextContent("Not allowed");
+  });
+
+  it("gives the timeline of a call without recording parts the replaced lines", () => {
+    state.recordings = [];
+    state.testTranscript = { canReplace: false, parts: [replacedPart] };
+    renderAt("/sales/meetings/7?tab=transcript");
+    expect(screen.getByText("timeline of 1 lines")).toBeInTheDocument();
+  });
+
+  it("leaves the timeline of a call without recording parts to read its own transcript otherwise", () => {
+    state.recordings = [];
+    renderAt("/sales/meetings/7?tab=transcript");
+    expect(screen.getByText("timeline")).toBeInTheDocument();
   });
 });
