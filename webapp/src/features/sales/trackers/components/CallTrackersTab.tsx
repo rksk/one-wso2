@@ -212,7 +212,9 @@ function TrackerCard({
   onSeek: (mention: TrackerMention) => void;
 }) {
   const { tracker, keywords, mentions } = entry;
-  const [keyword, setKeyword] = useState<string | null>(null);
+  const [picked, setKeyword] = useState<string | null>(null);
+  // A refresh can drop the picked keyword from the list, so the filter only applies while it is listed.
+  const keyword = picked !== null && keywords.some((k) => k.keyword === picked) ? picked : null;
   const shown = filterBySide(filterByKeyword(mentions, keyword), side);
 
   return (
@@ -429,7 +431,7 @@ function RelatedMaterials({ entry }: { entry: CallTracker }) {
           <Stack spacing={1}>
             {materials.map((m, i) => (
               <Stack
-                key={m.documentId}
+                key={m.group.key}
                 direction="row"
                 spacing={1.5}
                 sx={(theme) => ({

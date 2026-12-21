@@ -37,7 +37,8 @@ vi.mock("@config/apiConfig", async (importOriginal) => ({
 vi.mock("../../smartSearch/api/useSmartSearch", () => ({
   useSmartSearchSources: (keyword: string) => {
     asked.push(keyword);
-    return search;
+    // A fresh object each call, as a query hook returns one when its data changes.
+    return { ...search };
   },
 }));
 
@@ -232,6 +233,35 @@ describe("CallTrackersTab", () => {
     expect(screen.getByText(/looking at/)).toBeInTheDocument();
   });
 
+  it("drops the keyword filter when a refresh no longer lists the picked keyword", async () => {
+    const onSeek = vi.fn<(m: TrackerMention) => void>();
+    const ui = (data: CallTrackers) => (
+      <MemoryRouter>
+        <CallTrackersTab data={data} isLoading={false} error={null} onSeek={onSeek} />
+      </MemoryRouter>
+    );
+    const { rerender } = render(ui(kong));
+    await userEvent.click(screen.getByRole("button", { name: "Kong Gateway · 1" }));
+    expect(screen.queryByText(/looking at/)).not.toBeInTheDocument();
+
+    const entry = kong.trackers[0];
+    rerender(
+      ui({
+        ...kong,
+        trackers: [
+          {
+            ...entry,
+            count: 2,
+            keywords: [{ keyword: "Kong", count: 2 }],
+            mentions: entry.mentions.slice(0, 2),
+          },
+        ],
+      }),
+    );
+    expect(screen.getByText(/looking at/)).toBeInTheDocument();
+    expect(screen.getByText(/again, yes/)).toBeInTheDocument();
+  });
+
   it("narrows to who said it", async () => {
     renderTab();
     await userEvent.click(screen.getByRole("button", { name: "Choreo Labs" }));
@@ -367,6 +397,43 @@ describe("CallTrackersTab", () => {
     renderTab({ data });
     const marked = Array.from(document.querySelectorAll("mark")).map((m) => m.textContent);
     expect(marked).toEqual(["Kong"]);
+  });
+
+  it("keeps results with no document id apart, and replaces them when the results change", () => {
+    const noId = (title: string, link: string) => kongSource({ documentId: "", title, driveLink: link });
+    search.data = {
+      answer: null,
+      sources: [noId("Alpha", "https://drive.example/a"), noId("Beta", "https://drive.example/b")],
+      contents: [],
+    };
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    // A new call object each time, as a refetch gives one, so the tab re-renders with the new results.
+    const ui = () => (
+      <MemoryRouter>
+        <CallTrackersTab
+          data={{ ...kong, trackers: kong.trackers.map((t) => ({ ...t })) }}
+          isLoading={false}
+          error={null}
+          onSeek={vi.fn()}
+        />
+      </MemoryRouter>
+    );
+    const { rerender } = render(ui());
+    expect(screen.getByText("Alpha")).toBeInTheDocument();
+    expect(screen.getByText("Beta")).toBeInTheDocument();
+
+    search.data = {
+      answer: null,
+      sources: [noId("Gamma", "https://drive.example/c"), noId("Beta", "https://drive.example/b")],
+      contents: [],
+    };
+    rerender(ui());
+    expect(screen.queryByText("Alpha")).not.toBeInTheDocument();
+    expect(screen.getByText("Gamma")).toBeInTheDocument();
+    expect(screen.getByText("Beta")).toBeInTheDocument();
+    const keyWarnings = errors.mock.calls.filter((c) => String(c[0]).includes("same key"));
+    errors.mockRestore();
+    expect(keyWarnings).toHaveLength(0);
   });
 
   it("says when a keyword has no materials", () => {
