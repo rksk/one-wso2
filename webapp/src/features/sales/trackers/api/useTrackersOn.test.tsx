@@ -26,7 +26,30 @@ vi.mock("@hooks/useAsgardeoSub", () => ({
   foldIdentityError: () => null,
 }));
 
-import { useTrackersOn } from "./useTrackers";
+import { callTrackersRefetchInterval, CALL_PENDING_REFETCH_MS, useTrackersOn } from "./useTrackers";
+import type { CallTrackers } from "../types";
+
+describe("callTrackersRefetchInterval", () => {
+  const call = (pending: boolean[]): CallTrackers => ({
+    meetingId: 7,
+    trackers: pending.map((scanPending, i) => ({
+      tracker: { id: i + 1, scanPending } as CallTrackers["trackers"][number]["tracker"],
+      count: 0,
+      keywords: [],
+      mentions: [],
+    })),
+  });
+
+  it("looks again every few seconds while any tracker is still being checked", () => {
+    expect(callTrackersRefetchInterval(call([false, true]))).toBe(CALL_PENDING_REFETCH_MS);
+  });
+
+  it("stops when none is, or when there is no answer yet", () => {
+    expect(callTrackersRefetchInterval(call([false]))).toBe(false);
+    expect(callTrackersRefetchInterval(call([]))).toBe(false);
+    expect(callTrackersRefetchInterval(undefined)).toBe(false);
+  });
+});
 
 describe("useTrackersOn", () => {
   const saved = window.config;

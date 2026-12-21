@@ -28,6 +28,12 @@ const search: { data: SmartSearchResponse | undefined; isLoading: boolean; error
   error: null,
 };
 const asked: string[] = [];
+// Whether Smart Search is connected, as the deployment's config says.
+const backend = { connected: true };
+vi.mock("@config/apiConfig", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@config/apiConfig")>()),
+  isSmartSearchBackendConfigured: () => backend.connected,
+}));
 vi.mock("../../smartSearch/api/useSmartSearch", () => ({
   useSmartSearchSources: (keyword: string) => {
     asked.push(keyword);
@@ -118,6 +124,7 @@ beforeEach(() => {
   search.data = undefined;
   search.isLoading = false;
   search.error = null;
+  backend.connected = true;
   asked.length = 0;
   opened.mockClear();
 });
@@ -366,6 +373,13 @@ describe("CallTrackersTab", () => {
     search.data = { answer: null, sources: [], contents: [] };
     renderTab();
     expect(screen.getByText(/Nothing found for “Kong”/)).toBeInTheDocument();
+  });
+
+  it("names the config key, and not 'nothing found', when Smart Search is not connected", () => {
+    backend.connected = false;
+    renderTab();
+    expect(screen.getByText("ONE_WSO2_SMART_SEARCH_BACKEND_URL")).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing found for/)).not.toBeInTheDocument();
   });
 
   it("says when the search is not available", () => {

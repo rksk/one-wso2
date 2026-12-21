@@ -14,7 +14,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link as RouterLink, useNavigate, useParams, useSearchParams } from "react-router";
 import {
   Alert,
@@ -236,6 +236,15 @@ export default function MeetingDetailPage() {
   // Likewise without Smart Trackers there is no Trackers tab.
   const tab: MeetingTab =
     (asked === "meddpicc" && !call.configured) || (asked === "trackers" && !trackersOn) ? "summary" : asked;
+  // The tab stays mounted while another is shown, and the app does not refetch on focus, so
+  // coming back to Trackers looks again when what it holds has gone stale.
+  const { data: trackersData, isStale: trackersStale } = trackers;
+  const { isFetching: trackersFetching, refetch: refetchTrackers } = trackers;
+  useEffect(() => {
+    if (tab === "trackers" && trackersOn && trackersData && trackersStale && !trackersFetching) void refetchTrackers();
+    // Only on opening the tab: a failed look must not be repeated in a loop.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, trackersOn]);
   const rawLetter = searchParams.get("letter");
   const focusLetter =
     tab === "meddpicc" && rawLetter && (LETTER_KEYS as readonly string[]).includes(rawLetter)

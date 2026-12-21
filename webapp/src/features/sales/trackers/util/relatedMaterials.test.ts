@@ -40,6 +40,19 @@ const response = (sources: SmartSearchSource[], contents: SmartSearchResponse["c
 });
 
 describe("topMaterials", () => {
+  it("keeps results with no document id apart, each under its own link", () => {
+    const got = topMaterials(
+      response([
+        source({ documentId: "", title: "First", driveLink: "https://drive.example/a" }),
+        source({ documentId: "", title: "Second", driveLink: "https://drive.example/b" }),
+      ]),
+      "kong",
+    );
+    expect(got.map((m) => m.link)).toEqual(["https://drive.example/a", "https://drive.example/b"]);
+    expect(got[0].passage.source.title).toBe("First");
+    expect(got[1].passage.source.title).toBe("Second");
+  });
+
   it("is empty before a search has answered", () => {
     expect(topMaterials(undefined, "kong")).toEqual([]);
   });

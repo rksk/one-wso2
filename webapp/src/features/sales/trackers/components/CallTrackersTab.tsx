@@ -40,6 +40,7 @@ import { ExternalLinkIcon, EyeIcon, FileTextIcon, PlayIcon, XIcon } from "@wso2/
 import { describeError } from "../../util/salesError";
 import { formatOffset } from "../../api/salesTypes";
 import { libraryPath, smartSearchSourceName } from "../../smartSearch/smartSearchPaths";
+import { isSmartSearchBackendConfigured } from "@config/apiConfig";
 import { useSmartSearchSources } from "../../smartSearch/api/useSmartSearch";
 import PreviewPanel from "../../smartSearch/components/PreviewPanel";
 import CheckingChip from "./CheckingChip";
@@ -65,8 +66,8 @@ const DOT_COLORS = ["#FF3900", "#7C5CFF", "#2BB3A3", "#F5A524", "#2F5BD3", "#D63
 /**
  * The call page's Trackers tab. A chip per tracker whose keywords came up in this call (grouped by
  * type, with its mention count) picks one; its card lists every mention (when, who said it, the
- * line with the keyword marked) with a way to play the recording from that moment, and a link to
- * every call the tracker found in Trackers. Beside it, the Flight Deck items that come up for the
+ * line with the keyword marked) with a way to play the recording from that moment. Beside it, the
+ * Flight Deck items that come up for the
  * picked tracker's keyword, found through the Ask Sales search for the tracker on show only, so
  * opening a call searches once, not for every keyword on it.
  *
@@ -405,7 +406,12 @@ function RelatedMaterials({ entry }: { entry: CallTracker }) {
           </Box>
         </Stack>
 
-        {search.isLoading ? (
+        {!isSmartSearchBackendConfigured() ? (
+          <Typography variant="body2" color="text.secondary">
+            {sourceName} search isn&apos;t connected yet. Set <code>ONE_WSO2_SMART_SEARCH_BACKEND_URL</code> in{" "}
+            <code>public/config.js</code> and reload.
+          </Typography>
+        ) : search.isLoading ? (
           <Stack spacing={1}>
             {[0, 1, 2].map((i) => (
               <Skeleton key={i} variant="rounded" height={56} />

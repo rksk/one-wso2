@@ -23,6 +23,7 @@ type Part = { id: number; startTime: string | null; endTime: string | null; stat
 const state: {
   echoConfigured: boolean;
   trackersOn: boolean;
+  trackersStale: boolean;
   recordings: Part[];
   smartNotes: Part[];
   links: Record<string, string | null>;
@@ -30,6 +31,7 @@ const state: {
 } = {
   echoConfigured: true,
   trackersOn: false,
+  trackersStale: false,
   recordings: [],
   smartNotes: [],
   links: {},
@@ -67,9 +69,17 @@ vi.mock("../meddpicc/api/useCallMeddpicc", () => ({
   useCallMeddpicc: () => ({ configured: state.echoConfigured, opportunityId: "006X", insight: { markers: [] } }),
 }));
 // Smart Trackers: on or off as a test says, and what the tab is handed.
+const refetchTrackers = vi.hoisted(() => vi.fn());
 vi.mock("../trackers/api/useTrackers", () => ({
   useTrackersOn: () => state.trackersOn,
-  useCallTrackers: () => ({ data: { meetingId: 7, trackers: [] }, isLoading: false, error: null, refetch: vi.fn() }),
+  useCallTrackers: () => ({
+    data: { meetingId: 7, trackers: [] },
+    isLoading: false,
+    isFetching: false,
+    isStale: state.trackersStale,
+    error: null,
+    refetch: refetchTrackers,
+  }),
 }));
 // The pane offers one mention to play, at the second a test sets.
 const mention = { offsetSeconds: 0 };
@@ -179,6 +189,8 @@ const renderAt = (path: string) =>
 beforeEach(() => {
   state.echoConfigured = true;
   state.trackersOn = false;
+  state.trackersStale = false;
+  refetchTrackers.mockClear();
   state.recordings = [];
   state.smartNotes = [];
   state.links = {};
@@ -266,6 +278,19 @@ describe("MeetingDetailPage's Trackers tab", () => {
     expect(tabs.slice(0, 4)).toEqual(["Summary", "MEDDPICC", "Trackers", "Transcript"]);
     expect(screen.getByRole("tab", { name: "Trackers" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText("trackers pane")).toBeInTheDocument();
+  });
+
+  it("looks again when Trackers is opened with answers gone stale, and not when they are fresh", async () => {
+    state.trackersOn = true;
+    state.trackersStale = true;
+    renderAt("/sales/meetings/7");
+    expect(refetchTrackers).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("tab", { name: "Trackers" }));
+    expect(refetchTrackers).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByRole("tab", { name: "Summary" }));
+    state.trackersStale = false;
+    await userEvent.click(screen.getByRole("tab", { name: "Trackers" }));
+    expect(refetchTrackers).toHaveBeenCalledTimes(1);
   });
 
   it("writes the tab chosen from the bar back to the URL", async () => {

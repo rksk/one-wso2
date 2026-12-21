@@ -18,7 +18,7 @@
 // The Flight Deck materials found for a keyword, for a call's Trackers tab: the top few documents of
 // the same Ask Sales search, not hand-picked.
 
-import type { SmartSearchResponse } from "../../smartSearch/api/smartSearchTypes";
+import type { SmartSearchResponse, SmartSearchSource } from "../../smartSearch/api/smartSearchTypes";
 import { groupResults, type Passage, type ResultGroup } from "../../smartSearch/util/libraryResults";
 
 export interface RelatedMaterial {
@@ -58,9 +58,12 @@ export function topMaterials(
   limit = 4,
 ): RelatedMaterial[] {
   if (!response) return [];
-  const groups = new Map<string, ResultGroup>(
-    groupResults(response.sources, response.contents, query).map((g) => [g.documentId, g]),
-  );
+  // Each source's own group: a result with no document id is grouped by its link or title, so the
+  // id alone cannot tell such groups apart.
+  const groupOf = new Map<SmartSearchSource, ResultGroup>();
+  for (const g of groupResults(response.sources, response.contents, query)) {
+    for (const p of g.passages) groupOf.set(p.source, g);
+  }
   const titles = new Map<string, string>(response.contents.map((c) => [String(c.contentId), c.description]));
   const kinds = new Map<string, string>(
     response.contents.map((c) => [String(c.contentId), c.contentSubtype || c.contentType || ""]),
@@ -68,13 +71,13 @@ export function topMaterials(
   const seen = new Set<string>();
   const out: RelatedMaterial[] = [];
   for (const source of response.sources) {
-    if (seen.has(source.documentId)) continue;
+    const group = groupOf.get(source);
+    if (!group || seen.has(group.key)) continue;
     const link = webLink(source.nativeLink) ?? webLink(source.driveLink);
     if (!link) continue;
-    const group = groups.get(source.documentId);
-    const passage = group?.passages.find((p) => p.source === source);
-    if (!group || !passage) continue;
-    seen.add(source.documentId);
+    const passage = group.passages.find((p) => p.source === source);
+    if (!passage) continue;
+    seen.add(group.key);
     out.push({
       documentId: source.documentId,
       title: titles.get(source.documentId) || source.title,

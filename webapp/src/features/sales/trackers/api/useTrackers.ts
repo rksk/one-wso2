@@ -31,6 +31,14 @@ import { salesRetry } from "../../util/salesError";
 import type { CallTrackers } from "../types";
 import { httpTrackersClient, type TrackersClient } from "./trackersClient";
 
+/** How often to look again at a call's trackers while one is still being checked against past calls. */
+export const CALL_PENDING_REFETCH_MS = 5000;
+
+/** The interval for a call's trackers: every 5 seconds while any is still being checked, off otherwise. */
+export function callTrackersRefetchInterval(data: CallTrackers | undefined): number | false {
+  return data?.trackers.some((c) => c.tracker.scanPending) ? CALL_PENDING_REFETCH_MS : false;
+}
+
 /**
  * Whether Smart Trackers is on for the signed-in person: the flag is on for them (for everyone,
  * or `"preview"` and they are in the Sales preview group) and the Echo backend is connected.
@@ -63,6 +71,8 @@ export function useCallTrackers(meetingId: number | null) {
     enabled: ready && meetingId !== null,
     queryFn: () => client.callTrackers(meetingId as number),
     staleTime: 60 * 1000,
+    // Looks again only while a tracker is being checked, and not while the page is hidden.
+    refetchInterval: (query) => callTrackersRefetchInterval(query.state.data),
     retry: salesRetry,
   });
   return foldIdentityError(result, subState, retryIdentity);
