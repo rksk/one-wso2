@@ -26,14 +26,19 @@ import { useAsgardeo } from "@asgardeo/react";
 import { useAccessToken } from "@hooks/useAccessToken";
 import { foldIdentityError, useAsgardeoSub } from "@hooks/useAsgardeoSub";
 import { isEchoBackendConfigured } from "@config/apiConfig";
-import { isPreviewEnabled } from "@config/previewFeatures";
+import { usePreviewEnabled } from "@hooks/usePreviewEnabled";
 import { salesRetry } from "../../util/salesError";
 import type { CallTrackers } from "../types";
 import { httpTrackersClient, type TrackersClient } from "./trackersClient";
 
-/** Whether Smart Trackers is on: the flag is set and the Echo backend is connected. */
-export function areTrackersOn(): boolean {
-  return isPreviewEnabled("smartTrackers") && isEchoBackendConfigured();
+/**
+ * Whether Smart Trackers is on for the signed-in person: the flag is on for them (for everyone,
+ * or `"preview"` and they are in the Sales preview group) and the Echo backend is connected.
+ * Follows the person's preview membership once it is known.
+ */
+export function useTrackersOn(): boolean {
+  const flagOn = usePreviewEnabled("smartTrackers");
+  return flagOn && isEchoBackendConfigured();
 }
 
 function useTrackersBasis() {
@@ -42,7 +47,8 @@ function useTrackersBasis() {
   const { state: subState, retry: retryIdentity } = useAsgardeoSub();
   const userSub = subState.status === "ready" ? subState.sub : undefined;
   const client: TrackersClient = useMemo(() => httpTrackersClient(getAccessToken), [getAccessToken]);
-  const ready = areTrackersOn() && isSignedIn && Boolean(userSub);
+  const trackersOn = useTrackersOn();
+  const ready = trackersOn && isSignedIn && Boolean(userSub);
   return { client, userSub, ready, subState, retryIdentity };
 }
 

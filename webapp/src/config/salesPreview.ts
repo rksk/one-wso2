@@ -24,6 +24,7 @@ const SALES_PREVIEW_FEATURE_NAMES = [
   "salesJourney",
   "aiSalesJourney",
   "echoNextSteps",
+  "smartTrackers",
 ] as const satisfies readonly PreviewFeature[];
 
 /** The preview features a deployment may open to the Sales preview group alone with `"preview"`. */

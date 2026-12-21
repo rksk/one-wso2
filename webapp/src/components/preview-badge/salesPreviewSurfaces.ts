@@ -20,7 +20,7 @@ import type { SalesPreviewFeature, SalesPreviewMembership } from "@config/salesP
 import { CADO2_GROUP_ID } from "@constants/cado2Apps";
 import { SALES_FLIGHT_DECK_GROUP_ID, SALES_OVERVIEW_ITEM_ID } from "@constants/salesRailIds";
 import { FLIGHT_DECK_ADMIN_GROUP_ID } from "@features/sales/flight-deck/admin/adminPaths";
-import type { DealTab } from "@features/sales/util/salesPaths";
+import type { DealTab, MeetingTab } from "@features/sales/util/salesPaths";
 import { useSalesPreviewMembership } from "@hooks/usePreviewEnabled";
 import { PREVIEW_BADGE } from "./salesPreviewBadge";
 
@@ -47,6 +47,7 @@ export const SALES_PREVIEW_SURFACES: Readonly<Record<SalesPreviewFeature, SalesP
   salesJourney: { railIds: [], tabIds: [] },
   aiSalesJourney: { railIds: [], tabIds: [] },
   echoNextSteps: { railIds: [], tabIds: ["next-steps" satisfies DealTab] },
+  smartTrackers: { railIds: [], tabIds: ["trackers" satisfies MeetingTab] },
 };
 
 /**

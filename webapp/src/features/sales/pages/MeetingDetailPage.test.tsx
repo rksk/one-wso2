@@ -14,7 +14,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 
 // Everything around the tabs is stubbed: these tests are about which pane opens, and
@@ -68,7 +68,7 @@ vi.mock("../meddpicc/api/useCallMeddpicc", () => ({
 }));
 // Smart Trackers: on or off as a test says, and what the tab is handed.
 vi.mock("../trackers/api/useTrackers", () => ({
-  areTrackersOn: () => state.trackersOn,
+  useTrackersOn: () => state.trackersOn,
   useCallTrackers: () => ({ data: { meetingId: 7, trackers: [] }, isLoading: false, error: null, refetch: vi.fn() }),
 }));
 // The pane offers one mention to play, at the second a test sets.
@@ -135,9 +135,26 @@ vi.mock("../meddpicc/components/CallMeddpiccTab", () => ({
   ),
 }));
 
+// The rail badges read the active perspective and which rail rows the person may see.
+vi.mock("@components/side-rail/usePerspectiveVisibility", () => ({
+  usePerspectiveVisibility: () => ({
+    resolveVisible: () => true,
+    isResolving: false,
+    visibleLeaves: [],
+    isError: false,
+    retry: () => {},
+  }),
+}));
+vi.mock("@context/perspective/PerspectiveContext", () => ({
+  useActivePerspective: () => ({ key: "sales", label: "Sales", icon: () => null, access: true, path: "/sales" }),
+}));
+
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
+import { RailBadgeProvider } from "@components/side-rail/RailBadgeProvider";
+import { setSalesPreviewMembership } from "@config/salesPreview";
 import MeetingDetailPage from "./MeetingDetailPage";
 
 function Where() {
@@ -147,12 +164,16 @@ function Where() {
 
 const renderAt = (path: string) =>
   render(
-    <MemoryRouter initialEntries={[path]}>
-      <Where />
-      <Routes>
-        <Route path="/sales/meetings/:meetingId" element={<MeetingDetailPage />} />
-      </Routes>
-    </MemoryRouter>,
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={[path]}>
+        <RailBadgeProvider>
+          <Where />
+          <Routes>
+            <Route path="/sales/meetings/:meetingId" element={<MeetingDetailPage />} />
+          </Routes>
+        </RailBadgeProvider>
+      </MemoryRouter>
+    </QueryClientProvider>,
   );
 
 beforeEach(() => {
@@ -252,6 +273,33 @@ describe("MeetingDetailPage's Trackers tab", () => {
     renderAt("/sales/meetings/7");
     await userEvent.click(screen.getByRole("tab", { name: "Trackers" }));
     expect(screen.getByTestId("where")).toHaveTextContent("/sales/meetings/7?tab=trackers");
+  });
+});
+
+describe("MeetingDetailPage's Trackers tab Preview badge", () => {
+  const saved = window.config;
+  afterEach(() => {
+    window.config = saved;
+    setSalesPreviewMembership(null);
+  });
+  const open = (flag: true | "preview", member: boolean) => {
+    window.config = { ...(saved ?? {}), ONE_WSO2_PREVIEW_FEATURES: { smartTrackers: flag } } as Window["config"];
+    setSalesPreviewMembership({ sub: "user-under-test", member });
+    state.trackersOn = true;
+    renderAt("/sales/meetings/7?tab=trackers");
+    return screen.getByRole("tab", { name: /^Trackers/ });
+  };
+
+  it("marks the tab for a member of the preview group, and names it in the tab's label", () => {
+    const tab = open("preview", true);
+    expect(tab).toHaveAttribute("aria-label", "Trackers, preview");
+    expect(within(tab).getByText("Preview")).toBeInTheDocument();
+  });
+
+  it("shows no badge when the feature is released to everyone with true", () => {
+    const tab = open(true, true);
+    expect(tab).toHaveAttribute("aria-label", "Trackers");
+    expect(within(tab).queryByText("Preview")).not.toBeInTheDocument();
   });
 });
 

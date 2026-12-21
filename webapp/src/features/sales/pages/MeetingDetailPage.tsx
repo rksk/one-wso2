@@ -45,13 +45,15 @@ import { useSalesGate } from "../api/useSalesGate";
 import { useNotifications } from "@context/notifications/NotificationsContext";
 import CallMeddpiccStrip from "../meddpicc/components/CallMeddpiccStrip";
 import CallMeddpiccTab from "../meddpicc/components/CallMeddpiccTab";
+import ScreenBadgeChip from "@components/screen-badge/ScreenBadgeChip";
+import { useRailBadges } from "@components/side-rail/useRailBadges";
 import { dealPath, MEETING_TABS, startSecondOf, type MeetingTab } from "../util/salesPaths";
 import { LETTER_KEYS } from "../meddpicc/util/meddpiccFormat";
 import type { LetterKey } from "../meddpicc/types";
 import { formatDateTime, splitParticipants } from "../util/salesTime";
 import { hasCallContext, useMeetingCallContext } from "../callContext/api/useCallContext";
 import CallContextCards from "../callContext/components/CallContextCards";
-import { areTrackersOn, useCallTrackers } from "../trackers/api/useTrackers";
+import { useCallTrackers, useTrackersOn } from "../trackers/api/useTrackers";
 import CallTrackersTab from "../trackers/components/CallTrackersTab";
 import type { TrackerMention } from "../trackers/types";
 
@@ -195,7 +197,8 @@ export default function MeetingDetailPage() {
   const call = useCallMeddpicc(meeting);
   // Smart Trackers: where the chosen keywords came up in this call. Asked for once the call is
   // known and the tab is on; the answer is cached per call, so switching back is not a refetch.
-  const trackersOn = areTrackersOn();
+  const trackersOn = useTrackersOn();
+  const trackersBadge = useRailBadges().resolveBadge("trackers");
   const trackers = useCallTrackers(trackersOn && meeting ? meetingId : null);
   // Analyse again, from the MEDDPICC tab, for an admin or the call's host, as far as this
   // app can tell. The backend also lets the Opportunity owner in, and is the one that decides.
@@ -341,7 +344,18 @@ export default function MeetingDetailPage() {
                 {call.configured && <Tab value="meddpicc" label="MEDDPICC" />}
                 {/* After the analysis and before the word-for-word record: where the chosen
                     keywords came up. Left out without Smart Trackers. */}
-                {trackersOn && <Tab value="trackers" label="Trackers" />}
+                {trackersOn && (
+                  <Tab
+                    value="trackers"
+                    aria-label={trackersBadge ? "Trackers, preview" : "Trackers"}
+                    label={
+                      <Stack direction="row" spacing={0.75} sx={{ alignItems: "center" }}>
+                        <span>Trackers</span>
+                        {trackersBadge && <ScreenBadgeChip badge={trackersBadge} />}
+                      </Stack>
+                    }
+                  />
+                )}
                 <Tab value="transcript" label="Transcript" />
               </Tabs>
 
