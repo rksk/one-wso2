@@ -165,4 +165,19 @@ describe("TranscriptPanel follows the recording", () => {
     await userEvent.clear(search);
     expect(listOf(container).scrollTop).toBe(800 - (300 - 40) / 2);
   });
+
+  it("shows a section's notice above its lines", () => {
+    render(
+      <TranscriptPanel
+        sections={[
+          section([{ text: "Hello there", place: { recordingId: 1, offsetSeconds: 0 } }], { notice: <p>Replaced for testing</p> }),
+        ]}
+        selectedRecordingId={1}
+        currentTime={0}
+        onSeek={() => {}}
+      />,
+    );
+    expect(screen.getByText("Replaced for testing")).toBeInTheDocument();
+    expect(screen.getByText("Hello there")).toBeInTheDocument();
+  });
 });

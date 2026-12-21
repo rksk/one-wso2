@@ -20,6 +20,7 @@ import {
   Alert,
   Box,
   Breadcrumbs,
+  Button,
   Chip,
   Divider,
   Link,
@@ -56,6 +57,11 @@ import CallContextCards from "../callContext/components/CallContextCards";
 import { useCallTrackers, useTrackersOn } from "../trackers/api/useTrackers";
 import CallTrackersTab from "../trackers/components/CallTrackersTab";
 import type { TrackerMention } from "../trackers/types";
+import { useTestTranscript, useTestTranscriptMutations } from "../testTranscript/api/useTestTranscript";
+import ReplaceTranscriptDialog from "../testTranscript/components/ReplaceTranscriptDialog";
+import RestoreTranscriptDialog from "../testTranscript/components/RestoreTranscriptDialog";
+import type { ReplaceTestTranscriptRequest } from "../testTranscript/types";
+import { replacedLines } from "../testTranscript/util/replacedSection";
 
 /** Stands in for the recording of a meeting listed without recording parts. Never a real part id. */
 const DEFAULT_RECORDING = -1;
@@ -146,18 +152,51 @@ export default function MeetingDetailPage() {
     meeting ? meetingId : null,
     transcripts.map((t) => t.id),
   );
+  // Parts whose transcript was replaced for testing live in the Echo backend, which reads them
+  // in place of the recording's own. Undefined wherever that is unavailable: nothing changes.
+  const testTranscript = useTestTranscript(meeting ? meetingId : null).data;
+  const canReplaceTranscript = testTranscript?.canReplace === true;
+  const [replaceOpen, setReplaceOpen] = useState(false);
+  const [restoreName, setRestoreName] = useState<string | null>(null);
   const sections: TranscriptSection[] = useMemo(
     () =>
-      transcriptQueries.map((query, i) => ({
-        label: transcripts.length > 1 ? partLabel(transcripts[i], i, "Transcript") : null,
-        lines: (query.data?.lines ?? []).map((line) => ({
-          line,
-          place: placeLine(line, recordings, DEFAULT_RECORDING),
-        })),
-        isLoading: query.isLoading,
-        error: query.error,
-      })),
-    [transcriptQueries, transcripts, recordings],
+      transcriptQueries.map((query, i) => {
+        const label = transcripts.length > 1 ? partLabel(transcripts[i], i, "Transcript") : null;
+        const echoPart = testTranscript?.parts.find((p) => p.partNumber === i + 1 && p.replaced);
+        if (echoPart && transcripts[i]) {
+          return {
+            label,
+            lines: replacedLines(echoPart, transcripts[i], i, recordings, DEFAULT_RECORDING),
+            isLoading: false,
+            error: null,
+            notice: (
+              <Alert
+                severity="info"
+                action={
+                  canReplaceTranscript ? (
+                    <Button color="inherit" size="small" onClick={() => setRestoreName(echoPart.transcriptName)}>
+                      Restore original
+                    </Button>
+                  ) : undefined
+                }
+              >
+                Test transcript: replaced by {echoPart.replacedBy} on {formatDateTime(echoPart.replacedAt)}. Echo
+                analyses this text. The recording is unchanged.
+              </Alert>
+            ),
+          };
+        }
+        return {
+          label,
+          lines: (query.data?.lines ?? []).map((line) => ({
+            line,
+            place: placeLine(line, recordings, DEFAULT_RECORDING),
+          })),
+          isLoading: query.isLoading,
+          error: query.error,
+        };
+      }),
+    [transcriptQueries, transcripts, recordings, testTranscript, canReplaceTranscript],
   );
   // The timeline draws the lines spoken during the recording being played, timed from its
   // start. Without parts (a meeting from before they were listed) it reads the transcript
@@ -213,6 +252,27 @@ export default function MeetingDetailPage() {
     } catch (error: unknown) {
       showError(describeError(error));
     }
+  };
+  const testTranscriptMutations = useTestTranscriptMutations(meetingId);
+  // The parts the call's test transcript covers that this page can open, labelled as the tab is.
+  const testParts = (testTranscript?.parts ?? [])
+    .filter((p) => transcripts[p.partNumber - 1])
+    .map((p) => ({
+      transcriptName: p.transcriptName,
+      label: partLabel(transcripts[p.partNumber - 1], p.partNumber - 1, "Transcript"),
+    }));
+  // The part to offer first: the one recorded alongside the recording being played.
+  const shownIndex = Math.max(0, recordings.findIndex((r) => r.id === selected?.id));
+  const defaultTestPart = (testTranscript?.parts.find((p) => p.partNumber === shownIndex + 1) ?? testTranscript?.parts[0])
+    ?.transcriptName;
+  const replaceTranscript = async (request: ReplaceTestTranscriptRequest) => {
+    await testTranscriptMutations.replace.mutateAsync(request);
+    showSuccess("Transcript replaced. Echo is analysing the new text again.");
+  };
+  const restoreTranscript = async () => {
+    if (!restoreName) return;
+    await testTranscriptMutations.restore.mutateAsync(restoreName);
+    showSuccess("Original transcript restored. Echo is analysing it again.");
   };
   const reanalysis = meeting
     ? {
@@ -459,12 +519,21 @@ export default function MeetingDetailPage() {
               )}
 
               {tab === "transcript" && (
-                <TranscriptPanel
-                  sections={sections}
-                  selectedRecordingId={playingId}
-                  currentTime={currentTime}
-                  onSeek={seekLine}
-                />
+                <>
+                  {canReplaceTranscript && testParts.length > 0 && (
+                    <Box sx={{ display: "flex", justifyContent: "flex-end", mb: 1 }}>
+                      <Button size="small" onClick={() => setReplaceOpen(true)}>
+                        Replace transcript (test)
+                      </Button>
+                    </Box>
+                  )}
+                  <TranscriptPanel
+                    sections={sections}
+                    selectedRecordingId={playingId}
+                    currentTime={currentTime}
+                    onSeek={seekLine}
+                  />
+                </>
               )}
             </Paper>
 
@@ -526,6 +595,24 @@ export default function MeetingDetailPage() {
             </Box>
           </Box>
 
+          {canReplaceTranscript && (
+            <>
+              <ReplaceTranscriptDialog
+                open={replaceOpen}
+                parts={testParts}
+                defaultTranscriptName={defaultTestPart ?? ""}
+                participants={[...participants, ...externals]}
+                onClose={() => setReplaceOpen(false)}
+                onSave={replaceTranscript}
+              />
+              <RestoreTranscriptDialog
+                open={restoreName !== null}
+                partLabel={testParts.find((p) => p.transcriptName === restoreName)?.label ?? "This part"}
+                onClose={() => setRestoreName(null)}
+                onConfirm={restoreTranscript}
+              />
+            </>
+          )}
         </>
       ) : null}
     </SalesShell>

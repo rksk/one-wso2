@@ -14,7 +14,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import {
   Alert,
   Box,
@@ -44,6 +44,8 @@ export interface TranscriptSection {
   lines: PlacedLine[];
   isLoading: boolean;
   error: unknown;
+  /** Shown above the lines, e.g. to say they were replaced. */
+  notice?: ReactNode;
 }
 
 /**
@@ -191,6 +193,7 @@ export default function TranscriptPanel({
                   </Typography>
                 </Divider>
               )}
+              {section.notice && <Box sx={{ mb: 1 }}>{section.notice}</Box>}
               <SectionBody
                 section={section}
                 sectionIndex={s}

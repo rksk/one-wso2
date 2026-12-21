@@ -26,6 +26,8 @@ const state: {
   trackersStale: boolean;
   recordings: Part[];
   smartNotes: Part[];
+  transcripts: Part[];
+  testTranscript: unknown;
   links: Record<string, string | null>;
   callContext: unknown;
 } = {
@@ -34,6 +36,8 @@ const state: {
   trackersStale: false,
   recordings: [],
   smartNotes: [],
+  transcripts: [],
+  testTranscript: undefined,
   links: {},
   callContext: null,
 };
@@ -57,13 +61,14 @@ vi.mock("../api/useSalesData", () => ({
       startTime: "2026-09-24 07:30:00", endTime: "2026-09-24 08:30:00",
       internalParticipants: "ravi@wso2.com", externalParticipants: null,
       meetingStatus: "ACTIVE", isRecurring: false,
-      recordings: state.recordings, transcripts: [], smartNotes: state.smartNotes,
+      recordings: state.recordings, transcripts: state.transcripts, smartNotes: state.smartNotes,
       ...state.links,
     },
     isLoading: false,
     error: null,
   }),
-  useTranscripts: () => [],
+  useTranscripts: (_id: number | null, ids: number[]) =>
+    ids.map(() => ({ data: { lines: [] }, isLoading: false, error: null })),
 }));
 vi.mock("../meddpicc/api/useCallMeddpicc", () => ({
   useCallMeddpicc: () => ({ configured: state.echoConfigured, opportunityId: "006X", insight: { markers: [] } }),
@@ -126,7 +131,33 @@ vi.mock("../components/SpeakerTimeline", () => ({ default: () => <div>timeline</
 vi.mock("../components/SmartNotesPanel", () => ({
   default: ({ smartNoteId }: { smartNoteId?: number }) => <div>smart notes {smartNoteId ?? "default"}</div>,
 }));
-vi.mock("../components/TranscriptPanel", () => ({ default: () => <div>transcript pane</div> }));
+// The transcript tab shows each section's notice and lines, as the real panel does.
+vi.mock("../components/TranscriptPanel", () => ({
+  default: ({ sections }: { sections: { notice?: ReactNode; lines: { line: { speaker: string; text: string } }[] }[] }) => (
+    <div>
+      transcript pane
+      {sections.map((section, i) => (
+        <div key={i}>
+          {section.notice}
+          {section.lines.map(({ line }, j) => (
+            <p key={j}>{`${line.speaker}: ${line.text}`}</p>
+          ))}
+        </div>
+      ))}
+    </div>
+  ),
+}));
+// Test transcripts: what the Echo backend answered (undefined where the feature is off), and the
+// writes the page asks for.
+const replaceMutate = vi.hoisted(() => vi.fn(async () => undefined));
+const restoreMutate = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock("../testTranscript/api/useTestTranscript", () => ({
+  useTestTranscript: () => ({ data: state.testTranscript }),
+  useTestTranscriptMutations: () => ({
+    replace: { mutateAsync: replaceMutate },
+    restore: { mutateAsync: restoreMutate },
+  }),
+}));
 vi.mock("../meddpicc/components/CallMeddpiccStrip", () => ({ default: () => <div>strip</div> }));
 vi.mock("../meddpicc/components/CallMeddpiccTab", () => ({
   default: ({
@@ -197,6 +228,10 @@ beforeEach(() => {
   mention.offsetSeconds = 0;
   state.recordings = [];
   state.smartNotes = [];
+  state.transcripts = [];
+  state.testTranscript = undefined;
+  replaceMutate.mockClear();
+  restoreMutate.mockClear();
   state.links = {};
   state.callContext = NO_LINKS;
   caller.isAdmin = false;
@@ -579,5 +614,97 @@ describe("MeetingDetailPage's opportunity and account", () => {
     expect(screen.queryByRole("region", { name: "Account" })).not.toBeInTheDocument();
     expect(screen.getByText("Lead")).toBeInTheDocument();
     expect(screen.getByText("Kestrel Labs")).toBeInTheDocument();
+  });
+});
+
+describe("MeetingDetailPage test transcripts", () => {
+  const NAME = "conferenceRecords/abc/transcripts/def";
+  const replacedPart = {
+    transcriptName: NAME,
+    partNumber: 1,
+    replaced: true,
+    replacedBy: "tester@example.com",
+    replacedAt: "2026-12-22T10:15:00Z",
+    lines: [{ line: 1, speaker: "Jane Doe", text: "We use Kong today.", offsetSeconds: 12 }],
+  };
+  beforeEach(() => {
+    state.transcripts = [part(21)];
+  });
+
+  it("shows nothing extra where the feature is unavailable", () => {
+    renderAt("/sales/meetings/7?tab=transcript");
+    expect(screen.queryByRole("button", { name: /Replace transcript/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Test transcript:/)).not.toBeInTheDocument();
+  });
+
+  it("shows Echo's lines and the notice for a replaced part", () => {
+    state.testTranscript = { canReplace: false, parts: [replacedPart] };
+    renderAt("/sales/meetings/7?tab=transcript");
+    expect(screen.getByText("Jane Doe: We use Kong today.")).toBeInTheDocument();
+    expect(screen.getByText(/Test transcript: replaced by tester@example.com on /)).toHaveTextContent(
+      /Echo analyses this text\. The recording is unchanged\./,
+    );
+  });
+
+  it("leaves a part that is not replaced as it is", () => {
+    state.testTranscript = { canReplace: true, parts: [{ transcriptName: NAME, partNumber: 1, replaced: false }] };
+    renderAt("/sales/meetings/7?tab=transcript");
+    expect(screen.queryByText(/Test transcript:/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Replace transcript (test)" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Restore original" })).not.toBeInTheDocument();
+  });
+
+  it("hides both actions when the caller cannot replace", () => {
+    state.testTranscript = { canReplace: false, parts: [replacedPart] };
+    renderAt("/sales/meetings/7?tab=transcript");
+    expect(screen.queryByRole("button", { name: /Replace transcript/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Restore original" })).not.toBeInTheDocument();
+  });
+
+  it("says what is wrong with the text, and sends the parsed lines to the backend when it is right", async () => {
+    state.testTranscript = { canReplace: true, parts: [{ transcriptName: NAME, partNumber: 1, replaced: false }] };
+    renderAt("/sales/meetings/7?tab=transcript");
+    await userEvent.click(screen.getByRole("button", { name: "Replace transcript (test)" }));
+    const dialog = await screen.findByRole("dialog");
+    const field = within(dialog).getByRole("textbox", { name: "Transcript text" });
+
+    await userEvent.type(field, "no colon here");
+    expect(within(dialog).getByText(/Line 1: expected "Speaker: text"/)).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Save" })).toBeDisabled();
+
+    await userEvent.clear(field);
+    await userEvent.type(field, "[[00:12] Jane Doe: We use Kong today.");
+    expect(within(dialog).getByText("1 line, last at 00:12, speakers: Jane Doe")).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+    expect(replaceMutate).toHaveBeenCalledWith({
+      transcriptName: NAME,
+      lines: [{ speaker: "Jane Doe", text: "We use Kong today.", offsetSeconds: 12 }],
+    });
+    await waitFor(() => expect(showSuccess).toHaveBeenCalledWith(expect.stringContaining("analysing")));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("shows the backend's refusal in the dialog and keeps the text", async () => {
+    replaceMutate.mockRejectedValueOnce(new Error("Not allowed"));
+    state.testTranscript = { canReplace: true, parts: [{ transcriptName: NAME, partNumber: 1, replaced: false }] };
+    renderAt("/sales/meetings/7?tab=transcript");
+    await userEvent.click(screen.getByRole("button", { name: "Replace transcript (test)" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Transcript text" }), "A: hi");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(await within(dialog).findByText("Not allowed")).toBeInTheDocument();
+    expect(within(dialog).getByRole("textbox", { name: "Transcript text" })).toHaveValue("A: hi");
+  });
+
+  it("asks before restoring, then restores the part", async () => {
+    state.testTranscript = { canReplace: true, parts: [replacedPart] };
+    renderAt("/sales/meetings/7?tab=transcript");
+    await userEvent.click(screen.getByRole("button", { name: "Restore original" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(restoreMutate).not.toHaveBeenCalled();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Restore original" }));
+    expect(restoreMutate).toHaveBeenCalledWith(NAME);
+    await waitFor(() => expect(showSuccess).toHaveBeenCalled());
   });
 });

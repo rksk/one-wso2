@@ -3277,6 +3277,9 @@ export const echoServiceUrls = {
   meetingCoverage: `${echoBackendUrl}/meetings/coverage`,
   // Queues a new extraction run for one meeting. 202, no body worth reading.
   reanalyse: (meetingId: number): string => `${echoBackendUrl}/meetings/${meetingId}/reanalyse`,
+  // A call's replaced transcript parts: GET reads them, PUT replaces one, DELETE (with
+  // `?transcriptName=`) restores one. Answers 404 where the backend has the feature off.
+  testTranscript: (meetingId: number): string => `${echoBackendUrl}/meetings/${meetingId}/test-transcript`,
   deals: `${echoBackendUrl}/deals`,
   deal: (opportunityId: string): string =>
     `${echoBackendUrl}/deals/${encodeURIComponent(opportunityId)}`,
